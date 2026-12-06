@@ -19,6 +19,7 @@ const NAV = [
   ]},
   { group: "Guides", pages: [
     { slug: "agents", title: "Use with AI agents", file: "docs/agents.md" },
+    { slug: "structure", title: "Code structure and MCP", file: "docs/structure.md" },
     { slug: "cache", title: "Automatic cache", file: "docs/cache.md" },
     { slug: "index-and-daemon", title: "Index and daemon", file: "docs/index-and-daemon.md" },
     { slug: "updates", title: "Updates", file: "docs/updates.md" },

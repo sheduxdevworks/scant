@@ -78,3 +78,21 @@ Hidden files, `.gitignore` matches, `node_modules`, `target`, `dist`, `build`, `
 | `--print-skill` | Print the agent skill |
 | `--check-update` | Check for a newer release now and print its notes |
 | `--update` | Update to the latest release. Re-runs the official installer, which verifies the checksum |
+
+## Code structure
+
+| Flag | Meaning |
+|---|---|
+| `--def NAME` | Where NAME is defined |
+| `--callers NAME` | Who calls NAME, grouped by caller |
+| `--callees NAME` | What NAME calls, and where each callee is defined |
+| `--outline FILE` | Definitions in FILE, nested |
+| `--impact NAME` | Everything that calls NAME, up to `--depth` levels |
+| `--graph NAME` | Call graph around NAME |
+| `--deps` | Import dependencies between modules |
+| `--map` | Modules, size, languages and who uses whom |
+| `--depth N` | Levels for `--impact` and `--graph`, folder depth for `--deps` and `--map`, default 2 |
+| `--format F` | `text`, `mermaid`, `dot`, `json` or `html` for `--graph`, `--impact` and `--deps` |
+| `--mcp` | Run as an MCP server on stdin and stdout |
+
+See [Code structure and MCP](structure.md).

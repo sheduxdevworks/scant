@@ -4,6 +4,7 @@
 * [Install](install.md)
 * [Usage](usage.md)
 * [Use with AI agents](agents.md)
+* [Code structure and MCP](structure.md)
 * [Automatic cache](cache.md)
 * [Index and daemon](index-and-daemon.md)
 * [How it works](how-it-works.md)

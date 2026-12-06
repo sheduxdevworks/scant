@@ -70,6 +70,10 @@ No. The daemon listens on 127.0.0.1 only and requires a random token that sits i
 
 In a `.scant` folder in the root you indexed. Delete it any time.
 
+## How is it different from Graphify
+
+Both find definitions and calls with tree-sitter. Graphify builds a graph of the whole repository first and answers from it. scant builds nothing and parses only the files a search finds, so there is no graph to rebuild after edits. On the Rust standard library Graphify took 95 s and 1.6 GB of memory to build, and 2 to 3 s per question after that. scant answered the same questions in 0.03 to 0.45 s. Graphify can also explain documents and media with a language model, which scant does not do. See [Code structure](structure.md).
+
 ## What is the cache in my user cache folder
 
 The [automatic cache](cache.md). On trees with more than 20,000 files scant keeps a small trigram filter per file in `~/.cache/scant` (`%LOCALAPPDATA%\scant` on Windows), so later searches skip files that cannot match. It holds relative paths, sizes, modification times and filters, never file contents, and it never leaves your machine. Delete the folder any time, or turn it off with `SCANT_NO_CACHE=1`.
