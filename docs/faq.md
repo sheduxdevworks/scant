@@ -16,6 +16,10 @@ Because a context window is a shared, limited space. Narrow the query with `-t`,
 
 With the daemon, scanning stops once the output is comfortably full, so the result may leave out later files. Counts are lower bounds. `-c`, `-l` and `--all` never stop early.
 
+## Does it check for updates on its own
+
+Only when a person runs it at a terminal, at most once a day, and it asks before changing anything. Agents, pipes and CI never trigger it. Turn it off with `SCANT_NO_UPDATE_CHECK=1`. See [Updates](updates.md).
+
 ## Does it send anything over the network
 
 No. The daemon listens on 127.0.0.1 only and requires a random token that sits in a file only you can read. The installers download from GitHub releases and verify a checksum.

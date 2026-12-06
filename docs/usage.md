@@ -75,3 +75,5 @@ Hidden files, `.gitignore` matches, `node_modules`, `target`, `dist`, `build`, `
 | `--no-index` | Ignore any index and daemon for this search |
 | `--install-skill[=DIR]` | Write the agent skill to DIR/scant/SKILL.md, default `~/.claude/skills` |
 | `--print-skill` | Print the agent skill |
+| `--check-update` | Check for a newer release now and print its notes |
+| `--update` | Update to the latest release. Re-runs the official installer, which verifies the checksum |

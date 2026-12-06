@@ -7,7 +7,7 @@ use std::path::PathBuf;
 #[command(name = "scant", version, about = "Token-lean code search")]
 pub struct Args {
     /// Regex (or literal with -F). Smart case unless -i or -s is given.
-    #[arg(required_unless_present_any = ["build_index", "daemon", "daemon_stop", "serve", "install_skill", "print_skill"])]
+    #[arg(required_unless_present_any = ["build_index", "daemon", "daemon_stop", "serve", "install_skill", "print_skill", "update", "check_update"])]
     pub pattern: Option<String>,
     /// Files or directories to search.
     #[arg(default_value = ".")]
@@ -92,6 +92,12 @@ pub struct Args {
     /// Install the agent skill to DIR/scant/SKILL.md (default ~/.claude/skills).
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "", value_name = "DIR")]
     pub install_skill: Option<String>,
+    /// Update scant to the latest release (re-runs the official installer, checksum verified).
+    #[arg(long)]
+    pub update: bool,
+    /// Check for a newer release now and print its notes.
+    #[arg(long)]
+    pub check_update: bool,
     /// Print the agent skill and exit.
     #[arg(long)]
     pub print_skill: bool,

@@ -34,6 +34,7 @@
 - [Use it](#use-it)
 - [Use it with AI agents](#use-it-with-ai-agents)
 - [Fast on big trees](#fast-on-big-trees)
+- [Updates](#updates)
 - [Benchmarks](#benchmarks)
 - [Why not just ripgrep](#why-not-just-ripgrep)
 - [Platforms](#platforms)
@@ -144,6 +145,12 @@ scant --daemon=.             # keeps it in memory, stops itself after 30 idle mi
 ```
 
 After that, searches skip the directory walk and read only files that can match. Edits and new files are always seen, including edits made while the daemon was not running. Details in [docs/index-and-daemon.md](docs/index-and-daemon.md).
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Updates
+
+At a terminal, scant checks for a new release at most once a day, shows the release notes, and asks before updating. Agents, pipes and CI are never bothered. `scant --update` updates on demand, `SCANT_NO_UPDATE_CHECK=1` turns the check off. More in [docs/updates.md](docs/updates.md).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

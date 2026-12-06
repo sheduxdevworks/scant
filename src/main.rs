@@ -7,6 +7,7 @@ mod plan;
 mod render;
 mod search;
 mod skill;
+mod update;
 mod walk;
 
 use clap::Parser;
@@ -14,6 +15,12 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args = cli::Args::parse();
+    if args.update {
+        return exit_with(update::run_update());
+    }
+    if args.check_update {
+        return exit_with(update::check_now());
+    }
     if args.print_skill {
         print!("{}", skill::SKILL);
         return ExitCode::SUCCESS;
@@ -33,7 +40,12 @@ fn main() -> ExitCode {
     if let Some(root) = &args.daemon_stop {
         return exit_with(daemon::stop(root));
     }
-    match search::run(&args.query()) {
+    let update_check = update::on_start();
+    let result = search::run(&args.query());
+    if let Some(handle) = update_check {
+        let _ = handle.join();
+    }
+    match result {
         Ok(report) => {
             print!("{}", render::render(&report, &args.output()));
             if report.total_matches() == 0

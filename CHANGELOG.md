@@ -4,6 +4,7 @@
 
 - Context lines (`-A`, `-B`, `-C`), `-o`, `-r` replacement preview, `-U` multiline, `-P` Perl-style engine, `--json` output.
 - Agent prompt, AGENTS.md, llms.txt.
+- Update check at a terminal (once a day, asks first), `--update`, `--check-update`.
 
 ## 0.1.0
 
