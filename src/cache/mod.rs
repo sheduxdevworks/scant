@@ -103,6 +103,15 @@ pub fn order(a: &str, b: &str) -> Ordering {
     parent_of(a).cmp(parent_of(b)).then_with(|| a.cmp(b))
 }
 
+/// A path below the root from its folder and its name.
+pub fn join_rel(dir: &str, name: &str) -> String {
+    if dir.is_empty() {
+        name.to_string()
+    } else {
+        format!("{dir}/{name}")
+    }
+}
+
 fn under(rel: &str, dir: &str) -> bool {
     dir.is_empty()
         || (rel.len() > dir.len() && rel.starts_with(dir) && rel.as_bytes()[dir.len()] == b'/')
@@ -299,7 +308,7 @@ impl Fact {
 }
 
 pub struct Entry<'a> {
-    pub rel: &'a str,
+    pub dir: &'a str,
     pub name: &'a str,
     pub known: Known,
 }
@@ -365,10 +374,10 @@ impl View {
         if let Some(r) = self.recs.get(rel) {
             return Some(self.known_rec(r));
         }
-        match self.base.find(rel) {
-            Ok(i) if !self.dead[i] => Some(self.known_base(i)),
-            _ => None,
-        }
+        self.base
+            .find(rel)
+            .filter(|&i| !self.dead[i])
+            .map(|i| self.known_base(i))
     }
 
     /// Folder path for opening, relative to where the search runs.
@@ -379,15 +388,12 @@ impl View {
     /// Every live file, grouped by folder.
     pub fn groups(&self) -> Vec<Group<'_>> {
         let b = &self.base;
-        let starts: Vec<usize> = b.group_starts().collect();
-        let mut out: Vec<Group> = Vec::with_capacity(starts.len() + 16);
-        for (k, &start) in starts.iter().enumerate() {
-            let end = starts.get(k + 1).copied().unwrap_or(b.len());
-            out.push(Group {
-                dir: parent_of(b.rel(start)),
-                items: Items::Base(start..end),
-            });
-        }
+        let mut out: Vec<Group> = (0..b.group_count())
+            .map(|k| Group {
+                dir: b.group_dir(k),
+                items: Items::Base(b.group_range(k)),
+            })
+            .collect();
         let mut extra: BTreeMap<&str, Vec<&FileRec>> = BTreeMap::new();
         for r in self.recs.values() {
             extra.entry(parent_of(&r.rel)).or_default().push(r);
@@ -405,19 +411,16 @@ impl View {
             Items::Base(range) => range
                 .clone()
                 .filter(|&i| !self.dead[i])
-                .map(|i| {
-                    let rel = self.base.rel(i);
-                    Entry {
-                        rel,
-                        name: name_of(rel),
-                        known: self.known_base(i),
-                    }
+                .map(|i| Entry {
+                    dir: g.dir,
+                    name: self.base.name(i),
+                    known: self.known_base(i),
                 })
                 .collect(),
             Items::Recs(recs) => recs
                 .iter()
                 .map(|r| Entry {
-                    rel: &r.rel,
+                    dir: g.dir,
                     name: name_of(&r.rel),
                     known: self.known_rec(r),
                 })
@@ -547,7 +550,7 @@ pub struct DirReport(Option<Vec<(String, Option<u64>)>>);
 impl View {
     /// Replaces, adds or removes one file in the merged self and the delta.
     fn put_file(&mut self, rel: &str, rec: Option<FileRec>) {
-        if let Ok(i) = self.base.find(rel) {
+        if let Some(i) = self.base.find(rel) {
             self.dead[i] = true;
         }
         self.recs.remove(rel);
@@ -594,11 +597,10 @@ impl View {
     /// Live files directly in a folder.
     fn files_in(&self, dir: &str) -> Vec<String> {
         let b = &self.base;
-        let lo = partition(b.len(), |i| parent_of(b.rel(i)) < dir);
-        let hi = partition(b.len(), |i| parent_of(b.rel(i)) <= dir);
-        let mut out: Vec<String> = (lo..hi)
+        let range = b.group_of_dir(dir).map_or(0..0, |k| b.group_range(k));
+        let mut out: Vec<String> = range
             .filter(|&i| !self.dead[i])
-            .map(|i| b.rel(i).to_string())
+            .map(|i| join_rel(dir, b.name(i)))
             .collect();
         out.extend(self.recs.keys().filter(|r| parent_of(r) == dir).cloned());
         out
@@ -615,9 +617,12 @@ impl View {
         for d in gone {
             self.put_dir(&d, None);
         }
-        let files: Vec<String> = (0..self.base.len())
-            .filter(|&i| !self.dead[i] && under(self.base.rel(i), dir))
-            .map(|i| self.base.rel(i).to_string())
+        let b = &self.base;
+        let files: Vec<String> = (0..b.group_count())
+            .filter(|&k| b.group_dir(k) == dir || under(b.group_dir(k), dir))
+            .flat_map(|k| b.group_range(k).map(move |i| (k, i)))
+            .filter(|&(_, i)| !self.dead[i])
+            .map(|(k, i)| join_rel(b.group_dir(k), b.name(i)))
             .chain(self.recs.keys().filter(|r| under(r, dir)).cloned())
             .collect();
         for f in files {
@@ -913,7 +918,7 @@ fn keep(view: &View, rel: String, class_sigs: &mut HashMap<u8, Vec<Sig>>) -> Opt
     if let Some(r) = view.recs.get(&rel) {
         return Some(r.clone());
     }
-    let i = view.base.find(&rel).ok().filter(|&i| !view.dead[i])?;
+    let i = view.base.find(&rel).filter(|&i| !view.dead[i])?;
     let b = &view.base;
     let sig = match b.class(i) {
         store::NO_SIG => None,
@@ -1084,10 +1089,7 @@ pub fn rebuild(root: &Path) -> Result<String, String> {
 
 #[cfg(unix)]
 fn lower_priority() {
-    // SAFETY: nice only changes the priority of this process.
-    unsafe {
-        libc::nice(10);
-    }
+    let _ = rustix::process::nice(10);
 }
 
 #[cfg(not(unix))]

@@ -1,13 +1,14 @@
 {
-  "corpus": "library",
+  "corpus": "rust-std",
   "files": 3609,
   "runs": 7,
+  "cache": {},
   "rows": [
     {
       "query": "literal, common",
       "pattern": "async fn",
       "tool": "ripgrep",
-      "ms": 9.9,
+      "ms": 10.6,
       "bytes": 8872,
       "tokens": 2218
     },
@@ -15,7 +16,7 @@
       "query": "literal, common",
       "pattern": "async fn",
       "tool": "grep -r",
-      "ms": 85.8,
+      "ms": 87.8,
       "bytes": 8872,
       "tokens": 2218
     },
@@ -23,23 +24,15 @@
       "query": "literal, common",
       "pattern": "async fn",
       "tool": "scant (no index)",
-      "ms": 10.9,
+      "ms": 14.4,
       "bytes": 3149,
       "tokens": 787
-    },
-    {
-      "query": "literal, common",
-      "pattern": "async fn",
-      "tool": "scant (daemon)",
-      "ms": 3.5,
-      "bytes": 3118,
-      "tokens": 779
     },
     {
       "query": "literal, rare",
       "pattern": "RUSTSEC",
       "tool": "ripgrep",
-      "ms": 10.0,
+      "ms": 10.6,
       "bytes": 119,
       "tokens": 29
     },
@@ -55,9 +48,113 @@
       "query": "literal, rare",
       "pattern": "RUSTSEC",
       "tool": "scant (no index)",
-      "ms": 9.8,
+      "ms": 12.9,
       "bytes": 148,
       "tokens": 37
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "ripgrep",
+      "ms": 11.2,
+      "bytes": 0,
+      "tokens": 0
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "grep -r",
+      "ms": 74.4,
+      "bytes": 0,
+      "tokens": 0
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "scant (no index)",
+      "ms": 13.4,
+      "bytes": 42,
+      "tokens": 10
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "ripgrep",
+      "ms": 10.4,
+      "bytes": 13678,
+      "tokens": 3419
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "grep -r",
+      "ms": 74.4,
+      "bytes": 13678,
+      "tokens": 3419
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "scant (no index)",
+      "ms": 9.3,
+      "bytes": 1880,
+      "tokens": 470
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "ripgrep",
+      "ms": 13.1,
+      "bytes": 0,
+      "tokens": 0
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "grep -r",
+      "ms": 66.7,
+      "bytes": 0,
+      "tokens": 0
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "scant (no index)",
+      "ms": 12.9,
+      "bytes": 42,
+      "tokens": 10
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "ripgrep",
+      "ms": 14.7,
+      "bytes": 7652,
+      "tokens": 1913
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "grep -r",
+      "ms": 71.0,
+      "bytes": 7652,
+      "tokens": 1913
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "scant (no index)",
+      "ms": 14.9,
+      "bytes": 3120,
+      "tokens": 780
+    },
+    {
+      "query": "literal, common",
+      "pattern": "async fn",
+      "tool": "scant (daemon)",
+      "ms": 3.7,
+      "bytes": 3118,
+      "tokens": 779
     },
     {
       "query": "literal, rare",
@@ -70,128 +167,32 @@
     {
       "query": "literal, phrase",
       "pattern": "tokio::spawn",
-      "tool": "ripgrep",
-      "ms": 9.7,
-      "bytes": 0,
-      "tokens": 0
-    },
-    {
-      "query": "literal, phrase",
-      "pattern": "tokio::spawn",
-      "tool": "grep -r",
-      "ms": 74.3,
-      "bytes": 0,
-      "tokens": 0
-    },
-    {
-      "query": "literal, phrase",
-      "pattern": "tokio::spawn",
-      "tool": "scant (no index)",
-      "ms": 11.1,
-      "bytes": 42,
-      "tokens": 10
-    },
-    {
-      "query": "literal, phrase",
-      "pattern": "tokio::spawn",
       "tool": "scant (daemon)",
-      "ms": 1.7,
+      "ms": 3.4,
       "bytes": 11,
       "tokens": 2
     },
     {
       "query": "literal, three words",
       "pattern": "impl Drop for",
-      "tool": "ripgrep",
-      "ms": 10.5,
-      "bytes": 13678,
-      "tokens": 3419
-    },
-    {
-      "query": "literal, three words",
-      "pattern": "impl Drop for",
-      "tool": "grep -r",
-      "ms": 77.4,
-      "bytes": 13678,
-      "tokens": 3419
-    },
-    {
-      "query": "literal, three words",
-      "pattern": "impl Drop for",
-      "tool": "scant (no index)",
-      "ms": 11.1,
-      "bytes": 1619,
-      "tokens": 404
-    },
-    {
-      "query": "literal, three words",
-      "pattern": "impl Drop for",
       "tool": "scant (daemon)",
-      "ms": 2.4,
+      "ms": 2.9,
       "bytes": 1791,
       "tokens": 447
     },
     {
       "query": "literal, no match",
       "pattern": "zzqqxxnothing",
-      "tool": "ripgrep",
-      "ms": 10.5,
-      "bytes": 0,
-      "tokens": 0
-    },
-    {
-      "query": "literal, no match",
-      "pattern": "zzqqxxnothing",
-      "tool": "grep -r",
-      "ms": 68.6,
-      "bytes": 0,
-      "tokens": 0
-    },
-    {
-      "query": "literal, no match",
-      "pattern": "zzqqxxnothing",
-      "tool": "scant (no index)",
-      "ms": 11.1,
-      "bytes": 42,
-      "tokens": 10
-    },
-    {
-      "query": "literal, no match",
-      "pattern": "zzqqxxnothing",
       "tool": "scant (daemon)",
-      "ms": 1.4,
+      "ms": 1.7,
       "bytes": 11,
       "tokens": 2
     },
     {
       "query": "regex",
       "pattern": "fn \\w+_header\\(",
-      "tool": "ripgrep",
-      "ms": 14.1,
-      "bytes": 7652,
-      "tokens": 1913
-    },
-    {
-      "query": "regex",
-      "pattern": "fn \\w+_header\\(",
-      "tool": "grep -r",
-      "ms": 74.0,
-      "bytes": 7652,
-      "tokens": 1913
-    },
-    {
-      "query": "regex",
-      "pattern": "fn \\w+_header\\(",
-      "tool": "scant (no index)",
-      "ms": 11.8,
-      "bytes": 3120,
-      "tokens": 780
-    },
-    {
-      "query": "regex",
-      "pattern": "fn \\w+_header\\(",
       "tool": "scant (daemon)",
-      "ms": 4.1,
+      "ms": 4.7,
       "bytes": 3089,
       "tokens": 772
     }

@@ -65,7 +65,7 @@ pub struct Probe {
 /// A loaded base. The header stays one buffer and its arrays are read in place.
 pub struct Base {
     probe: Probe,
-    /// The whole file, mapped. Only the header part is used through it.
+    /// The header, from the start of the file.
     buf: Map,
     pub built_at: u64,
     rules: Vec<(PathBuf, u64)>,
@@ -79,7 +79,6 @@ pub struct Base {
     blob: usize,
     size: usize,
     mtime: usize,
-    seen: usize,
     flag: usize,
     class: usize,
     slot: usize,
@@ -221,31 +220,46 @@ pub fn write_base(dir: &Path, snap: &Snapshot) -> io::Result<u64> {
         .for_each(|d| h.0.extend_from_slice(d.rel.as_bytes()));
     snap.dirs.iter().for_each(|d| h.u64(d.mtime));
     snap.dirs.iter().for_each(|d| h.u64(d.seen));
+    // Files are stored by folder: each group names its folder once, each file
+    // only its name. Every file is recorded as seen at built_at, which is
+    // never later than when it was read.
     h.u32(snap.files.len() as u32);
     let mut off = 0u32;
     h.u32(0);
     for f in &snap.files {
-        off += f.rel.len() as u32;
+        off += super::name_of(&f.rel).len() as u32;
         h.u32(off);
     }
     snap.files
         .iter()
-        .for_each(|f| h.0.extend_from_slice(f.rel.as_bytes()));
+        .for_each(|f| h.0.extend_from_slice(super::name_of(&f.rel).as_bytes()));
     snap.files.iter().for_each(|f| h.u64(f.size));
     snap.files.iter().for_each(|f| h.u64(f.mtime));
-    snap.files.iter().for_each(|f| h.u64(f.seen));
     snap.files.iter().for_each(|f| h.u8(f.flag));
     h.0.extend_from_slice(&class);
     slot.iter().for_each(|&s| h.u32(s));
-    let starts: Vec<u32> = (0..snap.files.len())
-        .filter(|&i| {
-            i == 0
-                || super::parent_of(&snap.files[i].rel) != super::parent_of(&snap.files[i - 1].rel)
-        })
-        .map(|i| i as u32)
-        .collect();
-    h.u32(starts.len() as u32);
-    starts.iter().for_each(|&s| h.u32(s));
+    let mut groups: Vec<(u32, u32)> = Vec::new();
+    for (i, f) in snap.files.iter().enumerate() {
+        let parent = super::parent_of(&f.rel);
+        if i > 0 && parent == super::parent_of(&snap.files[i - 1].rel) {
+            continue;
+        }
+        let dir = snap
+            .dirs
+            .binary_search_by(|d| d.rel.as_str().cmp(parent))
+            .map_err(|_| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "file outside the walked folders",
+                )
+            })?;
+        groups.push((i as u32, dir as u32));
+    }
+    h.u32(groups.len() as u32);
+    groups.iter().for_each(|&(s, d)| {
+        h.u32(s);
+        h.u32(d);
+    });
     // Header: magic, header length, file count and the class table, all of
     // fixed size so a probe can read them alone, then the body above.
     let prefix = TOP as u64 + h.0.len() as u64;
@@ -420,8 +434,6 @@ impl Probe {
         r.take(n * 8)?;
         let mtime = r.pos;
         r.take(n * 8)?;
-        let seen = r.pos;
-        r.take(n * 8)?;
         let flag = r.pos;
         r.take(n)?;
         let class = r.pos;
@@ -430,7 +442,7 @@ impl Probe {
         r.take(n * 4)?;
         let group_n = r.u32()? as usize;
         let groups = r.pos;
-        r.take(group_n * 4)?;
+        r.take(group_n * 8)?;
         if n != self.n {
             return None;
         }
@@ -449,7 +461,6 @@ impl Probe {
             blob,
             size,
             mtime,
-            seen,
             flag,
             class,
             slot,
@@ -525,10 +536,11 @@ impl Base {
             c == NO_SIG
                 || (usize::from(c) < CLASSES && self.slot(i) < self.probe.classes[usize::from(c)].0)
         });
-        let groups_ok = (0..self.group_n).all(|k| {
-            let g = u32_at(&self.buf, self.groups, k) as usize;
-            g < self.n && (k == 0 || (u32_at(&self.buf, self.groups, k - 1) as usize) < g)
-        });
+        let groups_ok = (self.n == 0 || (self.group_n > 0 && self.group(0).0 == 0))
+            && (0..self.group_n).all(|k| {
+                let (start, dir) = self.group(k);
+                start < self.n && dir < self.dir_n && (k == 0 || self.group(k - 1).0 < start)
+            });
         rising(self.dir_offsets, self.dir_n)
             && rising(self.offsets, self.n)
             && classes_ok
@@ -587,8 +599,9 @@ impl Base {
         u64_at(&self.buf, self.mtime, i)
     }
 
-    pub fn seen(&self, i: usize) -> u64 {
-        u64_at(&self.buf, self.seen, i)
+    /// Every base file counts as seen when the build started.
+    pub fn seen(&self, _i: usize) -> u64 {
+        self.built_at
     }
 
     pub fn flag(&self, i: usize) -> u8 {
@@ -604,30 +617,68 @@ impl Base {
     }
 
     /// Start of every folder's run of files.
-    pub fn group_starts(&self) -> impl Iterator<Item = usize> + '_ {
-        (0..self.group_n).map(|k| u32_at(&self.buf, self.groups, k) as usize)
+    /// First file and folder number of group k.
+    fn group(&self, k: usize) -> (usize, usize) {
+        (
+            u32_at(&self.buf, self.groups, 2 * k) as usize,
+            u32_at(&self.buf, self.groups, 2 * k + 1) as usize,
+        )
+    }
+
+    pub fn group_count(&self) -> usize {
+        self.group_n
+    }
+
+    /// The files of group k, which all sit in one folder.
+    pub fn group_range(&self, k: usize) -> std::ops::Range<usize> {
+        let end = if k + 1 < self.group_n {
+            self.group(k + 1).0
+        } else {
+            self.n
+        };
+        self.group(k).0..end
+    }
+
+    pub fn group_dir(&self, k: usize) -> &str {
+        self.dir_rel(self.group(k).1)
+    }
+
+    /// The group of the folder with this path.
+    pub fn group_of_dir(&self, dir: &str) -> Option<usize> {
+        let (mut lo, mut hi) = (0, self.group_n);
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            match self.group_dir(mid).cmp(dir) {
+                std::cmp::Ordering::Less => lo = mid + 1,
+                std::cmp::Ordering::Greater => hi = mid,
+                std::cmp::Ordering::Equal => return Some(mid),
+            }
+        }
+        None
     }
 
     pub fn len(&self) -> usize {
         self.n
     }
 
-    pub fn rel(&self, i: usize) -> &str {
+    pub fn name(&self, i: usize) -> &str {
         self.str_at(self.offsets, self.blob, i)
     }
 
-    /// Index of a path, or where it would be inserted.
-    pub fn find(&self, rel: &str) -> Result<usize, usize> {
-        let (mut lo, mut hi) = (0, self.len());
+    /// Index of a path.
+    pub fn find(&self, rel: &str) -> Option<usize> {
+        let range = self.group_range(self.group_of_dir(super::parent_of(rel))?);
+        let name = super::name_of(rel);
+        let (mut lo, mut hi) = (range.start, range.end);
         while lo < hi {
             let mid = (lo + hi) / 2;
-            match super::order(self.rel(mid), rel) {
+            match self.name(mid).cmp(name) {
                 std::cmp::Ordering::Less => lo = mid + 1,
                 std::cmp::Ordering::Greater => hi = mid,
-                std::cmp::Ordering::Equal => return Ok(mid),
+                std::cmp::Ordering::Equal => return Some(mid),
             }
         }
-        Err(lo)
+        None
     }
 }
 
@@ -640,38 +691,21 @@ impl std::ops::Deref for Base {
     }
 }
 
-/// The start of a file, memory mapped where possible so only the pages a
-/// search touches are read, or read into memory otherwise.
-enum Map {
-    #[cfg(any(unix, windows))]
-    Mapped(memmap2::Mmap),
-    Read(Vec<u8>),
-}
+/// The header of a base, read into memory.
+struct Map(Vec<u8>);
 
 impl Map {
     fn new(file: &File, len: usize) -> Option<Map> {
-        #[cfg(any(unix, windows))]
-        {
-            // SAFETY: cache files are only ever replaced by rename, never
-            // changed in place, so the mapped bytes cannot change under us.
-            if let Ok(m) = unsafe { memmap2::MmapOptions::new().len(len).map(file) } {
-                return Some(Map::Mapped(m));
-            }
-        }
         let mut buf = vec![0u8; len];
         read_exact_at(file, &mut buf, 0).ok()?;
-        Some(Map::Read(buf))
+        Some(Map(buf))
     }
 }
 
 impl std::ops::Deref for Map {
     type Target = [u8];
     fn deref(&self) -> &[u8] {
-        match self {
-            #[cfg(any(unix, windows))]
-            Map::Mapped(m) => m,
-            Map::Read(v) => v,
-        }
+        &self.0
     }
 }
 
@@ -748,9 +782,13 @@ mod tests {
         write_base(&dir, &snapshot(&root)).unwrap();
         let base = Base::load(&dir, &root).expect("own root loads");
         assert_eq!(base.len(), 3);
-        assert_eq!(base.rel(1), "src/b.rs");
-        assert_eq!(base.find("src/c.rs"), Ok(2));
-        assert_eq!(base.group_starts().collect::<Vec<_>>(), vec![0, 1]);
+        assert_eq!(base.name(1), "b.rs");
+        assert_eq!(base.name(0), "a.rs");
+        assert_eq!(base.find("src/c.rs"), Some(2));
+        assert_eq!(base.find("src/d.rs"), None);
+        assert_eq!(base.group_count(), 2);
+        assert_eq!(base.group_range(1), 1..3);
+        assert_eq!(base.group_dir(1), "src");
         assert!(Base::load(&dir, &std::env::temp_dir().join("scant-root-b")).is_none());
         let _ = fs::remove_dir_all(&dir);
     }

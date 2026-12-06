@@ -59,6 +59,11 @@ impl PathFilter {
         Ok(PathFilter { overrides, types })
     }
 
+    /// No globs and no types, so every path is allowed.
+    pub fn is_empty(&self) -> bool {
+        self.overrides.is_none() && self.types.is_none()
+    }
+
     pub fn allows(&self, path: &std::path::Path) -> bool {
         self.overrides
             .as_ref()

@@ -31,7 +31,7 @@ Problems people report, and what scant does about each. These come from public w
 * **No lookaround in the default engine.** ripgrep needs the opt-in PCRE2 engine for lookaround and backreferences. scant has `-P` for that.
 * **Multiline needs care.** `\n` in a pattern is an error in ripgrep without `-U`, and multiline mode reads whole files. scant has `-U` and prints a hint when a pattern contains `\n` without it.
 * **Big trees get slow.** An agent that only has grep starts to struggle on very large repositories, because every search rescans everything. scant keeps an index and a daemon so repeated searches stay in milliseconds.
-* **Indexes go stale.** Embedding and similar indexes drift from the files after edits. scant's index cannot hide a match: changed, new and unreadable files are always searched directly.
+* **Indexes go stale.** Embedding and similar indexes drift from the files after edits. scant's index and cache cannot hide a match. Changed, new and unreadable files are always searched directly.
 * **Memory and mmap.** ripgrep has reports of high memory with huge ignore files and of aborts when a memory mapped file is truncated during a search. scant has not been tested for those cases, so do not assume it is immune.
 
 ## Is it just grep with a limit
@@ -44,7 +44,7 @@ qgrep is a good tool and the closest rival in the benchmarks. It needs no daemon
 
 ## Is it really faster than ripgrep
 
-For broad queries, yes, even without the index. scant stops reading once its output is full, so a query like `fn` on a 2.8 GB tree took 8 ms against 410 ms for ripgrep (median of warm runs, ripgrep output sent to /dev/null). For a query that matches few or no files every tool has to read every byte, and there scant ties with ripgrep without the index (276 ms against 320 ms) and wins only with the index and daemon. Counts and file lists (`-c`, `-l`) and `--all` always read everything.
+For broad queries, yes, from the first search. scant stops reading once its output is full, so `async fn` on a 2.8 GB tree took 6.6 ms against 283 ms for ripgrep (median of 7 warm runs, ripgrep output sent to /dev/null). A query that matches few or no files has to read every byte the first time, and there scant ties with ripgrep (279 ms against 279 ms). From the second search on, the [automatic cache](cache.md) skips files that cannot match, and the same query takes 64 ms with no setup, or 3 ms with the daemon. Counts and file lists (`-c`, `-l`) and `--all` read every file that may match.
 
 ## Can the index miss a match
 
@@ -69,6 +69,14 @@ No. The daemon listens on 127.0.0.1 only and requires a random token that sits i
 ## Where is the index stored
 
 In a `.scant` folder in the root you indexed. Delete it any time.
+
+## What is the cache in my user cache folder
+
+The [automatic cache](cache.md). On trees with more than 20,000 files scant keeps a small trigram filter per file in `~/.cache/scant` (`%LOCALAPPDATA%\scant` on Windows), so later searches skip files that cannot match. It holds relative paths, sizes, modification times and filters, never file contents, and it never leaves your machine. Delete the folder any time, or turn it off with `SCANT_NO_CACHE=1`.
+
+## Does scant run anything in the background without the daemon
+
+Once per big tree, after the first search, it starts a short process at low priority that reads the tree and writes the cache, then exits. It is not a daemon and it listens on nothing. `SCANT_NO_CACHE=1` or `--no-cache` stops it from starting.
 
 ## What if the file watcher limit is reached
 

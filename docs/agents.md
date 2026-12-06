@@ -16,7 +16,7 @@ Install scant, a code search CLI, and use it for every code or text search from 
    - Claude Code: run `scant --install-skill`.
    - Any other agent: run `scant --print-skill` and add the output to my rules file (AGENTS.md, CLAUDE.md, .cursorrules or your system prompt).
 3. From now on use `scant "pattern" [path]` instead of grep or rg. Use `-c` for counts, `-l` for file names, `-t rust` or `-g '*.ts'` to narrow, `-C 3` for context, `--json` when you need to parse the result. Read the footer, it tells you what was cut.
-4. If my repository has more than 20,000 files, run once in its root: `scant --build-index=. && scant --daemon=.`
+4. Nothing else is needed. On a repository with more than 20,000 files scant builds a small cache after the first search. For the fastest searches there, run once in its root `scant --build-index=. && scant --daemon=.`
 5. Check it works by running `scant "fn main" .` or any pattern that exists here, and tell me what you did and what the result was.
 ```
 

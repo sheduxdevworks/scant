@@ -222,19 +222,11 @@ fn walk_tree(
     Ok(report)
 }
 
-/// One file the cache lists, ready to search.
-struct Listed<'a> {
-    rel: &'a str,
-    name: &'a str,
-    known: Known,
-}
-
 /// Shared state of the threads that search cached files.
 struct Pass<'a> {
     q: &'a Query,
     matcher: &'a Matcher,
     filter: walk::PathFilter,
-    root: &'a Path,
     hits: AtomicUsize,
     stopped: AtomicBool,
     enough: usize,
@@ -246,15 +238,15 @@ struct Pass<'a> {
 
 impl Pass<'_> {
     /// Searches the files of one folder. False once the caps are full.
-    fn folder(&self, dir: &cache::Dir, files: &[Listed], signer: &mut Signer) -> bool {
+    fn folder(&self, dir_path: &Path, files: &[cache::Entry], signer: &mut Signer) -> bool {
         let lim = &self.q.limits;
+        let dir = cache::Dir::open(dir_path);
         for e in files {
             if self.hits.load(Ordering::Relaxed) >= self.enough {
                 self.stopped.store(true, Ordering::Relaxed);
                 return false;
             }
-            let shown = self.root.join(e.rel);
-            if !self.filter.allows(&shown) {
+            if !self.filter.is_empty() && !self.filter.allows(&dir_path.join(e.name)) {
                 continue;
             }
             if e.known.flag == cache::FLAG_GENERATED {
@@ -268,6 +260,7 @@ impl Pass<'_> {
                 continue;
             }
             self.read.fetch_add(1, Ordering::Relaxed);
+            let shown = dir_path.join(e.name);
             let gate = Gate {
                 stat: Some(st),
                 known: Some(e.known),
@@ -275,7 +268,7 @@ impl Pass<'_> {
             };
             let (outcome, fact) = scan(&shown, &shown, self.matcher, lim, &self.q.show, None, gate);
             if let Some(f @ Fact::Fresh { .. }) = fact {
-                let _ = self.learn.send((e.rel.to_string(), f));
+                let _ = self.learn.send((cache::join_rel(e.dir, e.name), f));
             }
             if let Scan::Found(f) = &outcome {
                 self.hits
@@ -304,7 +297,6 @@ fn scan_cached(
         q,
         matcher,
         filter: walk::PathFilter::new(&q.walk)?,
-        root: &q.walk.roots[0],
         hits: AtomicUsize::new(0),
         stopped: AtomicBool::new(false),
         enough: enough(q),
@@ -328,21 +320,15 @@ fn scan_cached(
                         // output early never looks at the ruled out ones.
                         for (phase, next) in [(true, next), (false, next_rest)] {
                             while let Some(g) = groups.get(next.fetch_add(1, Ordering::Relaxed)) {
-                                let files: Vec<Listed> = view
+                                let files: Vec<cache::Entry> = view
                                     .entries(g)
                                     .into_iter()
                                     .filter(|e| e.known.may_match() == phase)
-                                    .map(|e| Listed {
-                                        rel: e.rel,
-                                        name: e.name,
-                                        known: e.known,
-                                    })
                                     .collect();
                                 if files.is_empty() {
                                     continue;
                                 }
-                                let dir = cache::Dir::open(&view.dir_path(g.dir));
-                                if !pass.folder(&dir, &files, &mut signer) {
+                                if !pass.folder(&view.dir_path(g.dir), &files, &mut signer) {
                                     // Output is full: the result is partial anyway,
                                     // so the folder check can be skipped.
                                     return Vec::new();
@@ -383,12 +369,12 @@ fn scan_cached(
         .collect();
     for (rel, known) in &fresh {
         let (dir, name) = rel.rsplit_once('/').unwrap_or(("", rel));
-        let listed = [Listed {
-            rel,
+        let listed = [cache::Entry {
+            dir,
             name,
             known: *known,
         }];
-        if !pass.folder(&cache::Dir::open(&view.dir_path(dir)), &listed, &mut signer) {
+        if !pass.folder(&view.dir_path(dir), &listed, &mut signer) {
             break;
         }
     }

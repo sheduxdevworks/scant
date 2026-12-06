@@ -9,7 +9,8 @@ Install on macOS or Linux with `curl -fsSL https://sheduxdevworks.github.io/scan
 - [Install](https://github.com/sheduxdevworks/scant/blob/master/docs/install.md): every platform
 - [Usage](https://github.com/sheduxdevworks/scant/blob/master/docs/usage.md): every flag and how to read the output
 - [Use with AI agents](https://github.com/sheduxdevworks/scant/blob/master/docs/agents.md): copy-paste prompt, skill, JSON output
-- [Index and daemon](https://github.com/sheduxdevworks/scant/blob/master/docs/index-and-daemon.md): fast searches on big trees
+- [Automatic cache](https://github.com/sheduxdevworks/scant/blob/master/docs/cache.md): faster searches on big trees with no setup
+- [Index and daemon](https://github.com/sheduxdevworks/scant/blob/master/docs/index-and-daemon.md): fastest searches on big trees
 - [How it works](https://github.com/sheduxdevworks/scant/blob/master/docs/how-it-works.md)
 - [Benchmarks](https://github.com/sheduxdevworks/scant/blob/master/docs/benchmarks.md)
 - [Comparison](https://github.com/sheduxdevworks/scant/blob/master/docs/comparison.md)

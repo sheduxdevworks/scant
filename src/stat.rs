@@ -35,42 +35,37 @@ impl Stat {
 #[cfg(unix)]
 mod imp {
     use super::Stat;
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
+    use rustix::fs::{AtFlags, FileType, Mode, OFlags};
+    use std::os::fd::OwnedFd;
     use std::path::{Path, PathBuf};
 
     pub struct Dir {
-        fd: libc::c_int,
+        fd: Option<OwnedFd>,
         path: PathBuf,
     }
 
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    const OPEN_FLAGS: libc::c_int = libc::O_PATH | libc::O_DIRECTORY | libc::O_CLOEXEC;
+    const OPEN_FLAGS: OFlags = OFlags::PATH.union(OFlags::DIRECTORY).union(OFlags::CLOEXEC);
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    const OPEN_FLAGS: libc::c_int = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC;
+    const OPEN_FLAGS: OFlags = OFlags::RDONLY
+        .union(OFlags::DIRECTORY)
+        .union(OFlags::CLOEXEC);
 
     impl Dir {
         pub fn open(path: &Path) -> Dir {
-            let fd = CString::new(path.as_os_str().as_bytes())
-                // SAFETY: the pointer is a valid NUL terminated string for the call.
-                .map_or(-1, |c| unsafe { libc::open(c.as_ptr(), OPEN_FLAGS) });
             Dir {
-                fd,
+                fd: rustix::fs::open(path, OPEN_FLAGS, Mode::empty()).ok(),
                 path: path.to_path_buf(),
             }
         }
 
         /// Follows symlinks, like std::fs::metadata.
         pub fn stat(&self, name: &str) -> Option<Stat> {
-            if self.fd < 0 {
+            let Some(fd) = &self.fd else {
                 return Stat::path(&self.path.join(name));
-            }
-            let c = CString::new(name).ok()?;
-            // SAFETY: an all zero stat is a valid value, and fstatat only writes
-            // into it. The fd is open for the lifetime of self.
-            let mut st: libc::stat = unsafe { std::mem::zeroed() };
-            let rc = unsafe { libc::fstatat(self.fd, c.as_ptr(), &mut st, 0) };
-            if rc != 0 || (st.st_mode & libc::S_IFMT) == libc::S_IFDIR {
+            };
+            let st = rustix::fs::statat(fd, name, AtFlags::empty()).ok()?;
+            if FileType::from_raw_mode(st.st_mode as _) == FileType::Directory {
                 return None;
             }
             let (sec, nsec) = (st.st_mtime as i64, st.st_mtime_nsec as i64);
@@ -83,15 +78,6 @@ mod imp {
                 size: st.st_size as u64,
                 mtime,
             })
-        }
-    }
-
-    impl Drop for Dir {
-        fn drop(&mut self) {
-            if self.fd >= 0 {
-                // SAFETY: the fd was opened by Dir::open and is closed once.
-                unsafe { libc::close(self.fd) };
-            }
         }
     }
 }
