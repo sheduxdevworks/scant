@@ -50,6 +50,8 @@ Tested in a fresh `claude -p` session, with the normal tools and with Code Mode,
 
 One check takes about 1.5 ms on Linux, starting the process included. To turn it off for a while without uninstalling it, start Claude Code with `SCANT_HOOK=off` in its environment. Setting it inside a command does nothing, because the hook runs before the command.
 
+The reason also says that scant skips hidden and gitignored files and that `--hidden --no-ignore` searches them, since `grep -r` does. On Windows the hook is installed the same way but has not been tried in a real session yet.
+
 Other agents have no hook API that scant can rely on yet, so for them the skill or the rules file is the way.
 
 ## Oh My Pi (omp)

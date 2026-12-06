@@ -112,6 +112,12 @@ impl IndexView {
         }
         let index = Index::find(&q.walk.roots[0])?;
         let allowed = index.candidates(&plan::plan(&q.regex, q.case_insensitive));
+        if let Some(a) = &allowed {
+            cache::trace(|| {
+                let n = a.iter().filter(|&&x| x).count();
+                format!("index: {n} of {} indexed files may match", a.len())
+            });
+        }
         Some(IndexView { index, allowed })
     }
 

@@ -62,7 +62,8 @@ impl Found {
         text.push_str(
             "scant prints capped, grouped matches. -l lists files, -c counts, -A/-B/-C add context, \
              -g GLOB and -t TYPE filter, --all removes the caps. --def NAME and --callers NAME find \
-             definitions and call sites. grep after a pipe, on another command's output, is allowed.",
+             definitions and call sites. scant skips hidden and gitignored files, add --hidden --no-ignore to \
+             search them as grep -r does. grep after a pipe, on another command's output, is allowed.",
         );
         text
     }
@@ -717,6 +718,7 @@ mod tests {
             "pattern": "fn \\w+", "path": "src", "glob": "*.rs", "output_mode": "content", "-i": true, "-C": 2
         }});
         let reason = decide(&input, "scant").unwrap();
+        assert!(reason.contains("--hidden --no-ignore"), "{reason}");
         assert!(
             reason.contains("scant -i -C 2 -g '*.rs' 'fn \\w+' src"),
             "{reason}"
