@@ -103,6 +103,24 @@ fn unchanged_files_are_found() {
     assert!(t.search_warm("item_7").contains("f7.rs"));
 }
 
+#[cfg(unix)]
+#[test]
+fn cache_folders_are_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = Tree::new("private");
+    t.build();
+    let dirs: Vec<_> = fs::read_dir(&t.cache)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    assert!(!dirs.is_empty());
+    for d in dirs {
+        let mode = fs::metadata(&d).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "{}", d.display());
+    }
+}
+
 #[test]
 fn file_edited_after_the_cache_is_still_found() {
     let t = Tree::new("edit");

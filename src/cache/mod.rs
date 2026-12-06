@@ -987,7 +987,7 @@ pub fn request_rebuild(root: &Path) -> bool {
     if busy {
         return true;
     }
-    if fs::create_dir_all(&dir).is_err()
+    if store::private_dir(&dir).is_err()
         || fs::write(&lock, std::process::id().to_string()).is_err()
     {
         return false;

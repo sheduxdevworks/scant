@@ -158,12 +158,29 @@ fn root_str(root: &Path) -> Option<&str> {
     root.to_str()
 }
 
+/// Creates DIR readable by its owner only on Unix. The cache holds file
+/// names and trigram filters of private trees, so other users get nothing.
+pub(super) fn private_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
+        // Folders made by older versions were 0755.
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+    }
+    #[cfg(not(unix))]
+    fs::create_dir_all(dir)
+}
+
 fn write_atomic(
     dir: &Path,
     name: &str,
     fill: impl FnOnce(&mut io::BufWriter<File>) -> io::Result<()>,
 ) -> io::Result<()> {
-    fs::create_dir_all(dir)?;
+    private_dir(dir)?;
     let tmp = dir.join(format!("{name}.{}.tmp", std::process::id()));
     let result = (|| {
         let mut f = io::BufWriter::new(File::create(&tmp)?);
