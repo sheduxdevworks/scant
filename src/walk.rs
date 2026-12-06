@@ -29,6 +29,42 @@ impl WalkSpec {
     }
 }
 
+/// Glob and type filters applied to a plain list of paths (no directory walk).
+pub struct PathFilter {
+    overrides: Option<ignore::overrides::Override>,
+    types: Option<ignore::types::Types>,
+}
+
+impl PathFilter {
+    pub fn new(spec: &WalkSpec) -> Result<PathFilter, String> {
+        let overrides = if spec.globs.is_empty() {
+            None
+        } else {
+            let mut ob = OverrideBuilder::new(".");
+            for g in &spec.globs {
+                ob.add(g).map_err(|e| e.to_string())?;
+            }
+            Some(ob.build().map_err(|e| e.to_string())?)
+        };
+        let types = if spec.types.is_empty() {
+            None
+        } else {
+            let mut tb = TypesBuilder::new();
+            tb.add_defaults();
+            spec.types.iter().for_each(|t| {
+                tb.select(t);
+            });
+            Some(tb.build().map_err(|e| e.to_string())?)
+        };
+        Ok(PathFilter { overrides, types })
+    }
+
+    pub fn allows(&self, path: &std::path::Path) -> bool {
+        self.overrides.as_ref().is_none_or(|o| !o.matched(path, false).is_ignore())
+            && self.types.as_ref().is_none_or(|t| !t.matched(path, false).is_ignore())
+    }
+}
+
 pub fn parallel(spec: &WalkSpec) -> Result<WalkParallel, String> {
     let mut wb = WalkBuilder::new(&spec.roots[0]);
     for p in &spec.roots[1..] {

@@ -29,5 +29,8 @@ File header once, then `line:text`. `+N more` means hits cut by the per-file cap
 - Skips .gitignore paths, node_modules, target, dist, build, binaries, minified files, lockfiles, files over 1 MB. The `skipped:` line reports counts.
 - Exit code 0 match, 1 none, 2 error.
 
+## Speed on big trees
+Build once, then start the daemon: `scant --build-index=.` then `scant --daemon=.`. Later searches under that root get faster and stay correct. `--no-index` turns it off.
+
 ## Flags
 `-F` literal, `-i` ignore case, `-s` case sensitive, `-w` word, `-g` glob, `-t` type, `-n` total cap, `-m` per-file cap, `-W` line width, `-c` counts, `-l` files, `--hidden`, `--no-ignore`, `--all`.

@@ -1,10 +1,13 @@
+use crate::daemon;
 use crate::index::Index;
 use crate::noise::{self, Reason};
 use crate::plan;
 use crate::walk::{self, WalkSpec};
 use ignore::WalkState;
 use regex::bytes::{Regex, RegexBuilder};
-use std::{fs, path::Path, sync::mpsc, sync::Arc};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{fs, sync::mpsc, sync::Arc};
 
 #[derive(Clone, Copy)]
 pub struct Limits {
@@ -85,6 +88,9 @@ impl IndexView {
 
 pub fn run(q: &Query) -> Result<Report, String> {
     let re = Arc::new(build_regex(q)?);
+    if let Some(found) = daemon_candidates(q) {
+        return scan_list(q, &re, found);
+    }
     let view = Arc::new(IndexView::open(q));
     let limits = q.limits;
     let walker = walk::parallel(&q.walk)?;
@@ -96,15 +102,19 @@ pub fn run(q: &Query) -> Result<Report, String> {
         Box::new(move |entry| {
             if let Ok(e) = entry {
                 if e.file_type().is_some_and(|t| t.is_file()) {
-                    let _ = tx.send(scan(e.path(), &re, &limits, view.as_ref().as_ref()));
+                    let _ = tx.send(scan(e.path(), e.path(), &re, &limits, view.as_ref().as_ref()));
                 }
             }
             WalkState::Continue
         })
     });
     drop(tx);
+    Ok(finish(rx))
+}
+
+fn finish(outcomes: impl IntoIterator<Item = Scan>) -> Report {
     let mut report = Report { files: Vec::new(), skipped: Skipped::default() };
-    for outcome in rx {
+    for outcome in outcomes {
         match outcome {
             Scan::Found(f) => report.files.push(f),
             Scan::Skip(Reason::Binary) => report.skipped.binary += 1,
@@ -116,7 +126,48 @@ pub fn run(q: &Query) -> Result<Report, String> {
     }
     // Definitions first, then densest files, so a cut drops the least useful hits.
     report.files.sort_by(|a, b| b.defs.cmp(&a.defs).then(b.count.cmp(&a.count)).then_with(|| a.path.cmp(&b.path)));
-    Ok(report)
+    report
+}
+
+fn daemon_candidates(q: &Query) -> Option<daemon::Candidates> {
+    let eligible = q.use_index && q.walk.matches_index_rules() && q.limits.max_bytes == noise::MAX_BYTES;
+    if eligible { daemon::candidates(&q.walk.roots, &q.regex, q.case_insensitive) } else { None }
+}
+
+/// Scan only the files the daemon named, in parallel, with no directory walk.
+fn scan_list(q: &Query, re: &Regex, found: daemon::Candidates) -> Result<Report, String> {
+    let filter = walk::PathFilter::new(&q.walk)?;
+    let roots: Vec<(PathBuf, PathBuf)> = q
+        .walk
+        .roots
+        .iter()
+        .filter_map(|r| std::path::absolute(r).ok().map(|abs| (r.clone(), abs)))
+        .collect();
+    let jobs: Vec<(PathBuf, PathBuf)> = found
+        .rels
+        .iter()
+        .filter_map(|rel| {
+            let abs = found.root.join(rel);
+            let shown = roots.iter().find_map(|(given, abs_root)| abs.strip_prefix(abs_root).ok().map(|rest| given.join(rest)))?;
+            filter.allows(&shown).then_some((abs, shown))
+        })
+        .collect();
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let (tx, rx) = mpsc::channel();
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            let tx = tx.clone();
+            let (jobs, next, limits) = (&jobs, &next, &q.limits);
+            s.spawn(move || {
+                while let Some((abs, shown)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let _ = tx.send(scan(abs, shown, re, limits, None));
+                }
+            });
+        }
+    });
+    drop(tx);
+    Ok(finish(rx))
 }
 
 fn build_regex(q: &Query) -> Result<Regex, String> {
@@ -127,7 +178,7 @@ fn build_regex(q: &Query) -> Result<Regex, String> {
         .map_err(|e| e.to_string())
 }
 
-fn scan(path: &Path, re: &Regex, lim: &Limits, view: Option<&IndexView>) -> Scan {
+fn scan(path: &Path, shown: &Path, re: &Regex, lim: &Limits, view: Option<&IndexView>) -> Scan {
     if lim.skip_noise && noise::is_generated(path) {
         return Scan::Skip(Reason::Generated);
     }
@@ -147,12 +198,12 @@ fn scan(path: &Path, re: &Regex, lim: &Limits, view: Option<&IndexView>) -> Scan
             return Scan::Skip(reason);
         }
     }
-    collect(path, &data, re, lim)
+    collect(shown, &data, re, lim)
 }
 
 /// One pass over the buffer. Line numbers come from counting newlines between
 /// matches, so files with few matches never get split into lines.
-fn collect(path: &Path, data: &[u8], re: &Regex, lim: &Limits) -> Scan {
+fn collect(shown: &Path, data: &[u8], re: &Regex, lim: &Limits) -> Scan {
     let mut tally = Tally::new(lim.per_file);
     let (mut line_no, mut cursor, mut next_line) = (1usize, 0usize, 0usize);
     for m in re.find_iter(data) {
@@ -169,7 +220,7 @@ fn collect(path: &Path, data: &[u8], re: &Regex, lim: &Limits) -> Scan {
     if tally.count == 0 {
         return Scan::Miss;
     }
-    let shown = path.strip_prefix("./").unwrap_or(path);
+    let shown = shown.strip_prefix("./").unwrap_or(shown);
     Scan::Found(tally.into_result(shown.to_string_lossy().into_owned()))
 }
 

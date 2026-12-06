@@ -8,6 +8,7 @@ description = "Token-lean code search. Capped, grouped, truncated output by defa
 clap = { version = "4", features = ["derive"] }
 ignore = "0.4"
 memchr = "2"
+notify = "9.0.0"
 regex = "1"
 regex-syntax = "0.8"
 

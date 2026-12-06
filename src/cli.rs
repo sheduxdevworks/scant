@@ -7,7 +7,7 @@ use std::path::PathBuf;
 #[command(name = "scant", version, about = "Token-lean code search")]
 pub struct Args {
     /// Regex (or literal with -F). Smart case unless -i or -s is given.
-    #[arg(required_unless_present = "build_index")]
+    #[arg(required_unless_present_any = ["build_index", "daemon", "daemon_stop", "serve"])]
     pub pattern: Option<String>,
     /// Files or directories to search.
     #[arg(default_value = ".")]
@@ -57,6 +57,14 @@ pub struct Args {
     /// Build a trigram index of ROOT (default .). Later searches below it skip files the index rules out.
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = ".", value_name = "ROOT")]
     pub build_index: Option<PathBuf>,
+    /// Start a background daemon that keeps the index in memory (builds the index if missing). Exits after 30 idle minutes.
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = ".", value_name = "ROOT")]
+    pub daemon: Option<PathBuf>,
+    /// Stop the daemon of ROOT.
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = ".", value_name = "ROOT")]
+    pub daemon_stop: Option<PathBuf>,
+    #[arg(long, hide = true)]
+    pub serve: Option<PathBuf>,
     /// Do not use an existing index.
     #[arg(long)]
     pub no_index: bool,

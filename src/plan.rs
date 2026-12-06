@@ -29,3 +29,24 @@ fn from_hir(hir: &Hir, ci: bool) -> Plan {
         _ => Plan::Any,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn show(p: &Plan) -> String {
+        match p {
+            Plan::Any => "Any".into(),
+            Plan::Lit(b) => format!("Lit({})", String::from_utf8_lossy(b)),
+            Plan::And(v) => format!("And[{}]", v.iter().map(show).collect::<Vec<_>>().join(",")),
+            Plan::Or(v) => format!("Or[{}]", v.iter().map(show).collect::<Vec<_>>().join(",")),
+        }
+    }
+
+    #[test]
+    fn plans() {
+        for (pat, ci) in [("tokio::spawn", false), ("RUSTSEC", false), ("a.*bcd", true), ("foo|bar", false)] {
+            eprintln!("{pat} => {}", show(&plan(pat, ci)));
+        }
+    }
+}

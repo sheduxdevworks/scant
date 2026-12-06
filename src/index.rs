@@ -15,15 +15,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const DIR: &str = ".scant";
 const FILE: &str = "index.bin";
-const MAGIC: &[u8; 8] = b"SCANT001";
+const MAGIC: &[u8; 8] = b"SCANT002";
+const SOCK: &str = "sock";
 const FRESH_NS: u64 = 2_000_000_000;
 const FLAG_ALWAYS_SCAN: u8 = 5;
 const MIN_FILES_FOR_STOPS: usize = 64;
+/// A trigram present in more than 1/STOP_DIVISOR of the files is dropped.
+const STOP_DIVISOR: usize = 4;
 
 struct Entry {
     rel: String,
     mtime: u64,
-    size: u64,
+    size: u32,
     flag: u8,
 }
 
@@ -44,6 +47,10 @@ pub struct Stats {
     pub stops: usize,
     pub index_bytes: u64,
     pub source_bytes: u64,
+}
+
+pub fn socket_path(root: &Path) -> PathBuf {
+    root.join(DIR).join(SOCK)
 }
 
 fn now_ns() -> u64 {
@@ -94,7 +101,7 @@ pub fn build(root: &Path) -> Result<Stats, String> {
     let source_bytes = listed.iter().map(|f| f.1).sum();
     let (flags, lists) = scan_all(&root, &listed);
     let indexed = flags.iter().filter(|&&f| f == 0).count();
-    let stop_above = if indexed >= MIN_FILES_FOR_STOPS { indexed / 2 } else { usize::MAX };
+    let stop_above = if indexed >= MIN_FILES_FOR_STOPS { indexed / STOP_DIVISOR } else { usize::MAX };
     let (mut stops, mut keys): (Vec<u32>, Vec<u32>) = (Vec::new(), Vec::new());
     for (g, ids) in &lists {
         if ids.len() > stop_above { stops.push(*g) } else { keys.push(*g) }
@@ -105,7 +112,7 @@ pub fn build(root: &Path) -> Result<Stats, String> {
     let files = listed
         .into_iter()
         .zip(flags)
-        .map(|((rel, size, mtime), flag)| Entry { rel, mtime, size, flag })
+        .map(|((rel, size, mtime), flag)| Entry { rel, mtime, size: size.min(u64::from(u32::MAX)) as u32, flag })
         .collect();
     let index = Index { root: root.clone(), built_at, files, stops, keys, offsets, postings };
     let index_bytes = index.save()?;
@@ -188,14 +195,86 @@ fn encode_postings(keys: &[u32], lists: &HashMap<u32, Vec<u32>>) -> (Vec<u32>, V
     let mut postings = Vec::new();
     for g in keys {
         offsets.push(postings.len() as u32);
-        let mut prev = 0u32;
-        for &id in &lists[g] {
-            put_varint(&mut postings, id - prev);
-            prev = id;
-        }
+        encode_list(&mut postings, &lists[g]);
     }
     offsets.push(postings.len() as u32);
     (offsets, postings)
+}
+
+/// Golomb-Rice coded gaps: count, k, then unary quotient plus k remainder bits per gap.
+fn encode_list(out: &mut Vec<u8>, ids: &[u32]) {
+    let span = ids.last().map_or(1, |&l| l as usize + 1);
+    let mean_gap = (span / ids.len().max(1)).max(1);
+    let k = mean_gap.ilog2();
+    put_varint(out, ids.len() as u32);
+    out.push(k as u8);
+    let mut bits = BitWriter { out, acc: 0, held: 0 };
+    let mut prev = -1i64;
+    for &id in ids {
+        let gap = (i64::from(id) - prev - 1) as u32;
+        prev = i64::from(id);
+        bits.unary(gap >> k);
+        bits.write(gap & ((1u32 << k) - 1), k);
+    }
+    bits.finish();
+}
+
+struct BitWriter<'a> {
+    out: &'a mut Vec<u8>,
+    acc: u64,
+    held: u32,
+}
+
+impl BitWriter<'_> {
+    fn write(&mut self, value: u32, nbits: u32) {
+        self.acc = (self.acc << nbits) | u64::from(value);
+        self.held += nbits;
+        while self.held >= 8 {
+            self.held -= 8;
+            self.out.push((self.acc >> self.held) as u8);
+        }
+        self.acc &= (1u64 << self.held) - 1;
+    }
+
+    fn unary(&mut self, mut q: u32) {
+        while q >= 31 {
+            self.write(u32::MAX >> 1, 31);
+            q -= 31;
+        }
+        self.write((((1u64 << q) - 1) << 1) as u32, q + 1);
+    }
+
+    fn finish(&mut self) {
+        if self.held > 0 {
+            self.out.push((self.acc << (8 - self.held)) as u8);
+        }
+    }
+}
+
+struct BitReader<'a> {
+    buf: &'a [u8],
+    pos: usize,
+}
+
+impl BitReader<'_> {
+    fn bit(&mut self) -> u32 {
+        let byte = self.buf.get(self.pos / 8).copied().unwrap_or(0);
+        let bit = (byte >> (7 - self.pos % 8)) & 1;
+        self.pos += 1;
+        u32::from(bit)
+    }
+
+    fn bits(&mut self, n: u32) -> u32 {
+        (0..n).fold(0, |v, _| (v << 1) | self.bit())
+    }
+
+    fn unary(&mut self) -> u32 {
+        let mut q = 0;
+        while self.bit() == 1 {
+            q += 1;
+        }
+        q
+    }
 }
 
 fn put_varint(out: &mut Vec<u8>, mut v: u32) {
@@ -223,9 +302,26 @@ impl<'a> Reader<'a> {
     fn u64(&mut self) -> Option<u64> {
         Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
     }
-    fn u32s(&mut self, n: usize) -> Option<Vec<u32>> {
-        let raw = self.take(n * 4)?;
-        Some(raw.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+    fn varint(&mut self) -> Option<u32> {
+        let (mut v, mut shift) = (0u32, 0);
+        loop {
+            let byte = self.take(1)?[0];
+            v |= u32::from(byte & 0x7f).checked_shl(shift)?;
+            shift += 7;
+            if byte < 0x80 {
+                return Some(v);
+            }
+        }
+    }
+    fn deltas(&mut self) -> Option<Vec<u32>> {
+        let n = self.varint()? as usize;
+        let mut out = Vec::with_capacity(n);
+        let mut prev = 0u32;
+        for _ in 0..n {
+            prev += self.varint()?;
+            out.push(prev);
+        }
+        Some(out)
     }
 }
 
@@ -235,18 +331,24 @@ impl Index {
         b.extend_from_slice(MAGIC);
         b.extend_from_slice(&self.built_at.to_le_bytes());
         b.extend_from_slice(&(self.files.len() as u32).to_le_bytes());
+        let mut prev = "";
         for e in &self.files {
-            b.extend_from_slice(&(e.rel.len() as u32).to_le_bytes());
-            b.extend_from_slice(e.rel.as_bytes());
+            let shared = common_prefix(prev, &e.rel);
+            put_varint(&mut b, shared as u32);
+            put_varint(&mut b, (e.rel.len() - shared) as u32);
+            b.extend_from_slice(&e.rel.as_bytes()[shared..]);
             b.extend_from_slice(&e.mtime.to_le_bytes());
             b.extend_from_slice(&e.size.to_le_bytes());
             b.push(e.flag);
+            prev = &e.rel;
         }
-        for list in [&self.stops, &self.keys, &self.offsets] {
-            b.extend_from_slice(&(list.len() as u32).to_le_bytes());
-            list.iter().for_each(|v| b.extend_from_slice(&v.to_le_bytes()));
-        }
-        b.extend_from_slice(&(self.postings.len() as u32).to_le_bytes());
+        put_varint(&mut b, self.stops.len() as u32);
+        put_deltas(&mut b, &self.stops);
+        put_varint(&mut b, self.keys.len() as u32);
+        put_deltas(&mut b, &self.keys);
+        let lengths: Vec<u32> = self.offsets.windows(2).map(|w| w[1] - w[0]).collect();
+        lengths.iter().for_each(|&l| put_varint(&mut b, l));
+        put_varint(&mut b, self.postings.len() as u32);
         b.extend_from_slice(&self.postings);
         let dir = self.root.join(DIR);
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -265,22 +367,41 @@ impl Index {
         }
         let built_at = r.u64()?;
         let n = r.u32()? as usize;
-        let mut files = Vec::with_capacity(n);
+        let mut files: Vec<Entry> = Vec::with_capacity(n);
+        let mut prev = String::new();
         for _ in 0..n {
-            let len = r.u32()? as usize;
-            let rel = String::from_utf8(r.take(len)?.to_vec()).ok()?;
-            let (mtime, size) = (r.u64()?, r.u64()?);
-            files.push(Entry { rel, mtime, size, flag: r.take(1)?[0] });
+            let shared = r.varint()? as usize;
+            let tail = r.varint()? as usize;
+            let mut rel = prev.get(..shared)?.to_string();
+            rel.push_str(std::str::from_utf8(r.take(tail)?).ok()?);
+            let mtime = r.u64()?;
+            let size = r.u32()?;
+            files.push(Entry { rel: rel.clone(), mtime, size, flag: r.take(1)?[0] });
+            prev = rel;
         }
-        let stop_n = r.u32()? as usize;
-        let stops = r.u32s(stop_n)?;
-        let key_n = r.u32()? as usize;
-        let keys = r.u32s(key_n)?;
-        let off_n = r.u32()? as usize;
-        let offsets = r.u32s(off_n)?;
-        let post_n = r.u32()? as usize;
+        let stops = r.deltas()?;
+        let keys = r.deltas()?;
+        let mut offsets = Vec::with_capacity(keys.len() + 1);
+        let mut at = 0u32;
+        offsets.push(0);
+        for _ in 0..keys.len() {
+            at += r.varint()?;
+            offsets.push(at);
+        }
+        let post_n = r.varint()? as usize;
         let postings = r.take(post_n)?.to_vec();
         Some(Index { root: root.to_path_buf(), built_at, files, stops, keys, offsets, postings })
+    }
+
+    pub fn load_root(root: &Path) -> Option<Index> {
+        Index::load(&root.join(DIR).join(FILE), root)
+    }
+
+    /// Relative paths of files the plan allows. None means every file.
+    pub fn candidate_rels(&self, plan: &Plan) -> Option<Vec<&str>> {
+        let allowed = self.candidates(plan)?;
+        let rels = self.files.iter().zip(allowed).filter(|(_, ok)| *ok).map(|(e, _)| e.rel.as_str());
+        Some(rels.collect())
     }
 
     /// Nearest index at or above start.
@@ -290,22 +411,18 @@ impl Index {
     }
 
     fn decode(&self, i: usize) -> Vec<u32> {
-        let mut out = Vec::new();
-        let (mut pos, end) = (self.offsets[i] as usize, self.offsets[i + 1] as usize);
-        let mut prev = 0u32;
-        while pos < end {
-            let (mut v, mut shift) = (0u32, 0);
-            loop {
-                let byte = self.postings[pos];
-                pos += 1;
-                v |= u32::from(byte & 0x7f) << shift;
-                shift += 7;
-                if byte < 0x80 {
-                    break;
-                }
-            }
-            prev += v;
-            out.push(prev);
+        let bytes = &self.postings[self.offsets[i] as usize..self.offsets[i + 1] as usize];
+        let mut head = Reader { buf: bytes, pos: 0 };
+        let (Some(count), Some(k)) = (head.varint(), head.take(1).map(|b| u32::from(b[0]))) else {
+            return Vec::new();
+        };
+        let mut bits = BitReader { buf: &bytes[head.pos..], pos: 0 };
+        let mut out = Vec::with_capacity(count as usize);
+        let mut next = 0u32;
+        for _ in 0..count {
+            let gap = (bits.unary() << k) | bits.bits(k);
+            out.push(next + gap);
+            next += gap + 1;
         }
         out
     }
@@ -356,10 +473,23 @@ impl Index {
         let Ok(id) = self.files.binary_search_by(|e| e.rel.as_str().cmp(rel)) else { return false };
         let e = &self.files[id];
         let m = mtime_ns(meta);
-        if e.mtime != m || e.size != meta.len() || m + FRESH_NS >= self.built_at || e.flag == FLAG_ALWAYS_SCAN {
+        if e.mtime != m || u64::from(e.size) != meta.len().min(u64::from(u32::MAX)) || m + FRESH_NS >= self.built_at || e.flag == FLAG_ALWAYS_SCAN {
             return false;
         }
         e.flag != 0 || allowed.is_some_and(|a| !a[id])
+    }
+}
+
+fn common_prefix(a: &str, b: &str) -> usize {
+    let n = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
+    (0..=n).rev().find(|&i| b.is_char_boundary(i)).unwrap_or(0)
+}
+
+fn put_deltas(out: &mut Vec<u8>, sorted: &[u32]) {
+    let mut prev = 0u32;
+    for &v in sorted {
+        put_varint(out, v - prev);
+        prev = v;
     }
 }
 
@@ -378,3 +508,4 @@ fn intersect(a: &[u32], b: &[u32]) -> Vec<u32> {
     }
     out
 }
+

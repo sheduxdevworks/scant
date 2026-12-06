@@ -1,4 +1,5 @@
 mod cli;
+mod daemon;
 mod index;
 mod noise;
 mod plan;
@@ -13,6 +14,15 @@ fn main() -> ExitCode {
     let args = cli::Args::parse();
     if let Some(root) = &args.build_index {
         return build_index(root);
+    }
+    if let Some(root) = &args.serve {
+        return exit_with(daemon::serve(root).map(|()| String::new()));
+    }
+    if let Some(root) = &args.daemon {
+        return exit_with(daemon::start(root));
+    }
+    if let Some(root) = &args.daemon_stop {
+        return exit_with(daemon::stop(root));
     }
     match search::run(&args.query()) {
         Ok(report) => {
@@ -37,6 +47,21 @@ fn build_index(root: &std::path::Path) -> ExitCode {
                 "indexed {}/{} files, {} grams ({} dropped as too common), index {} KB, source {} KB",
                 s.indexed, s.files, s.grams, s.stops, s.index_bytes / 1024, s.source_bytes / 1024
             );
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("scant: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn exit_with(result: Result<String, String>) -> ExitCode {
+    match result {
+        Ok(msg) => {
+            if !msg.is_empty() {
+                println!("{msg}");
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
