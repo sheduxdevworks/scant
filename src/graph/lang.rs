@@ -98,7 +98,7 @@ fn build(id: Id) -> Lang {
             tree_sitter_rust::LANGUAGE.into(),
             tree_sitter_rust::TAGS_QUERY,
             RUST_CALLS,
-            r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:use|mod|extern crate)\s+([\w:]+)",
+            r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:use|extern crate)\s+([\w:]+)|mod\s+(?P<sub>\w+)\s*;)",
         ),
         Id::Python => (
             "python",
