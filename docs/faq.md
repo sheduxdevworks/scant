@@ -17,6 +17,10 @@ Yes, many. ripgrep, ugrep, qgrep, codesearch, zoekt and newer Rust tools such as
 
 Because nothing solved the context blowup. Search speed was already good. The cost was output size, which makes an agent slower, more expensive and worse at the task. That gap is the reason for the output budget, the definition first ranking and the footer that tells the agent what to do next.
 
+## Will it blow up my agent's context window
+
+No. That is the main reason scant exists. Output has a hard budget of about 1200 tokens by default, matches are ranked with definitions first, long lines are trimmed, and a footer says how to narrow the query. On a broad query ripgrep printed about 1.3 million tokens and scant printed 638 (measured, see [Benchmarks](benchmarks.md)). Speed comes second. If you never use the daemon you still get the output limits.
+
 ## Is it just grep with a limit
 
 No. The limit is the visible part. Under it there is a trigram index with a small on disk format, a watcher daemon that keeps the index fresh, a regex planner that turns patterns into literal lookups, and a rule that an index can never hide a match.
