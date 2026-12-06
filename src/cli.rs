@@ -8,7 +8,7 @@ use std::path::PathBuf;
 #[command(name = "scant", version, about = "Token-lean code search")]
 pub struct Args {
     /// Regex (or literal with -F). Smart case unless -i or -s is given.
-    #[arg(required_unless_present_any = ["build_index", "daemon", "daemon_stop", "serve", "install_skill", "print_skill", "update", "check_update", "refresh_cache", "def", "callers", "callees", "outline", "impact", "graph", "deps", "map", "mcp"])]
+    #[arg(required_unless_present_any = ["build_index", "daemon", "daemon_stop", "serve", "install_skill", "print_skill", "update", "check_update", "refresh_cache", "hook", "install_hook", "uninstall_hook", "def", "callers", "callees", "outline", "impact", "graph", "deps", "map", "mcp"])]
     pub pattern: Option<String>,
     /// Files or directories to search.
     #[arg(default_value = ".")]
@@ -96,6 +96,15 @@ pub struct Args {
     /// Install the agent skill to DIR/scant/SKILL.md (default ~/.claude/skills).
     #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "", value_name = "DIR")]
     pub install_skill: Option<String>,
+    /// Make Claude Code use scant instead of grep and rg, for good: adds a hook to FILE (default ~/.claude/settings.json).
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "", value_name = "FILE")]
+    pub install_hook: Option<String>,
+    /// Remove the hook that --install-hook added.
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "", value_name = "FILE")]
+    pub uninstall_hook: Option<String>,
+    /// Run as the hook: read a tool call on stdin, deny file searches with grep or rg.
+    #[arg(long, hide = true)]
+    pub hook: bool,
     /// Update scant to the latest release (re-runs the official installer, checksum verified).
     #[arg(long)]
     pub update: bool,

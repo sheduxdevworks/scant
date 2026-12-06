@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+* `scant --install-hook` makes Claude Code use scant for every search. It adds a PreToolUse hook that turns away file searches with grep, rg, ag, ack or git grep, and the built-in Grep tool, and tells the agent the scant command to run instead. grep on another command's output still runs. `--uninstall-hook` removes it, and the installers take `SCANT_HOOK=1`. See docs/agents.md.
+
+* The agent integrations (skill, MCP server, hook) moved to src/agent/.
+
 ## 0.2.0
 
 * Code structure with no setup. `--def`, `--callers`, `--callees`, `--outline`, `--impact`, `--graph`, `--deps` and `--map` parse only the files a search finds, with tree-sitter, for Rust, Python, JavaScript, TypeScript, TSX, Go, Java, C, C++, C#, Ruby and PHP. Graphs print as text, Mermaid, dot, JSON or a single offline HTML page. `scant --mcp` serves all of it, and search, to agents over the Model Context Protocol. See docs/structure.md.

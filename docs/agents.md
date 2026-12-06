@@ -13,7 +13,7 @@ Install scant, a code search CLI, and use it for every code or text search from 
    - Rust users: `cargo binstall scant`
    Make sure the install folder is on PATH, then run `scant --version` again.
 2. Teach yourself to use it.
-   - Claude Code: run `scant --install-skill`.
+   - Claude Code: run `scant --install-skill` and `scant --install-hook`. The hook makes every grep and rg search go to scant from now on.
    - Any other agent: run `scant --print-skill` and add the output to my rules file (AGENTS.md, CLAUDE.md, .cursorrules or your system prompt).
 3. From now on use `scant "pattern" [path]` instead of grep or rg. Use `-c` for counts, `-l` for file names, `-t rust` or `-g '*.ts'` to narrow, `-C 3` for context, `--json` when you need to parse the result. Read the footer, it tells you what was cut.
 4. Nothing else is needed. On a repository with more than 20,000 files scant builds a small cache after the first search. For the fastest searches there, run once in its root `scant --build-index=. && scant --daemon=.`
@@ -27,6 +27,28 @@ scant --install-skill
 ```
 
 This writes `~/.claude/skills/scant/SKILL.md`. Claude Code then reads the skill description and uses scant for code and text searches instead of grep or rg. For one project only, run `scant --install-skill=.claude/skills` inside it.
+
+### The hook, so it is every time
+
+A skill is a hint. Out of habit an agent still runs `grep -rn` now and then, and each of those prints the whole match list into the context. The hook makes the switch permanent.
+
+```sh
+scant --install-hook                              # ~/.claude/settings.json, all projects
+scant --install-hook=.claude/settings.json        # this project only
+scant --uninstall-hook                            # undo
+```
+
+It adds one `PreToolUse` entry for the Bash and Grep tools that runs `scant --hook`. Other settings and other hooks stay as they are, the old file is kept as `settings.json.scant-bak`, and running it twice does not add a second entry. Restart Claude Code or open `/hooks` once so it loads the change.
+
+Before each call the hook reads the command and decides.
+
+* A file search is turned away. That covers grep, egrep, fgrep, rg, ag, ack, ugrep and git grep, also behind `cd x &&`, `sudo`, `xargs`, `find -exec`, `bash -c` and `$( )`, and the built-in Grep tool. The agent sees the reason with the scant command that does the same search, such as `grep -rn "fn main" src` becoming `scant 'fn main' src`. Flags carry over (`-i`, `-w`, `-F`, `-l`, `-c`, `-o`, `-A`, `-B`, `-C`, `-m`, `--include`, `-g`, `-t`) and basic grep regex is rewritten for scant.
+* grep on another command's output runs as before, such as `cargo test | grep FAIL` or `ls | rg foo`. So does grep on standard input, `--help`, `--version`, `rg --files` and `git grep` on an older revision.
+* Anything the hook cannot read is let through, so a broken hook never stops the agent.
+
+The check takes about a millisecond. `SCANT_HOOK=off` in the environment turns it off without uninstalling it.
+
+Other agents have no hook API that scant can rely on yet, so for them the skill or the rules file is the way.
 
 ## Oh My Pi (omp)
 

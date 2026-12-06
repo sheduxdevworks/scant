@@ -83,7 +83,7 @@ Pick one.
 | Rust, from source | `cargo install scant` |
 | Docker | `docker run --rm -v "$PWD":/work ghcr.io/sheduxdevworks/scant "pattern" .` |
 
-The installers download a release asset, check its SHA256, and put `scant` in `~/.local/bin` (Linux, macOS) or `%LOCALAPPDATA%\Programs\scant` (Windows). Add `SCANT_SKILL=1` to also install the agent skill. Every release also lists plain archives for manual download.
+The installers download a release asset, check its SHA256, and put `scant` in `~/.local/bin` (Linux, macOS) or `%LOCALAPPDATA%\Programs\scant` (Windows). Add `SCANT_SKILL=1` to also install the agent skill and `SCANT_HOOK=1` to also install the Claude Code hook. Every release also lists plain archives for manual download.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -119,7 +119,7 @@ Install scant, a code search CLI, and use it for every code or text search from 
    - Rust users: `cargo binstall scant`
    Make sure the install folder is on PATH, then run `scant --version` again.
 2. Teach yourself to use it.
-   - Claude Code: run `scant --install-skill`.
+   - Claude Code: run `scant --install-skill` and `scant --install-hook`. The hook makes every grep and rg search go to scant from now on.
    - Any other agent: run `scant --print-skill` and add the output to my rules file (AGENTS.md, CLAUDE.md, .cursorrules or your system prompt).
 3. From now on use `scant "pattern" [path]` instead of grep or rg. Use `-c` for counts, `-l` for file names, `-t rust` or `-g '*.ts'` to narrow, `-C 3` for context, `--json` when you need to parse the result. Read the footer, it tells you what was cut.
 4. If my repository has more than 20,000 files, run once in its root: `scant --build-index=. && scant --daemon=.`
@@ -130,10 +130,11 @@ Or do it yourself.
 
 ```sh
 scant --install-skill        # writes ~/.claude/skills/scant/SKILL.md
+scant --install-hook         # Claude Code uses scant instead of grep and rg, every time
 scant --print-skill          # print it for other agents
 ```
 
-The skill tells the agent one default command, when to turn on the index, and how to read the footer. It is about 40 lines, so it costs almost nothing to keep loaded. Other agents can paste the output of `scant --print-skill` into their rules file. See [docs/agents.md](docs/agents.md).
+The skill tells the agent one default command, when to turn on the index, and how to read the footer. It is about 40 lines, so it costs almost nothing to keep loaded. A skill is a hint, and an agent can still reach for grep out of habit. The hook is the permanent switch. Claude Code asks it before every Bash and Grep call, and it turns a file search with grep, rg, ag, ack or git grep away with the scant command to run instead. grep on another command's output (`cargo test | grep FAIL`) still runs. Other agents can paste the output of `scant --print-skill` into their rules file. See [docs/agents.md](docs/agents.md).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

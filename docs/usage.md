@@ -75,6 +75,8 @@ Hidden files, `.gitignore` matches, `node_modules`, `target`, `dist`, `build`, `
 | `--no-index` | Ignore any index, daemon and cache for this search |
 | `--no-cache` | Do not read or write the automatic cache for this search. `SCANT_NO_CACHE=1` turns it off for good. See [Automatic cache](cache.md) |
 | `--install-skill[=DIR]` | Write the agent skill to DIR/scant/SKILL.md, default `~/.claude/skills` |
+| `--install-hook[=FILE]` | Add the Claude Code hook that sends grep and rg searches to scant, default `~/.claude/settings.json` |
+| `--uninstall-hook[=FILE]` | Remove that hook |
 | `--print-skill` | Print the agent skill |
 | `--check-update` | Check for a newer release now and print its notes |
 | `--update` | Update to the latest release. Re-runs the official installer, which verifies the checksum |

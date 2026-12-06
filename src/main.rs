@@ -1,13 +1,12 @@
+mod agent;
 mod cache;
 mod cli;
 mod graph;
 mod index;
 mod matcher;
-mod mcp;
 mod noise;
 mod plan;
 mod search;
-mod skill;
 mod spawn;
 mod stat;
 mod update;
@@ -25,11 +24,21 @@ fn main() -> ExitCode {
         return exit_with(update::check_now());
     }
     if args.print_skill {
-        print!("{}", skill::SKILL);
+        print!("{}", agent::skill::SKILL);
         return ExitCode::SUCCESS;
     }
     if let Some(dir) = &args.install_skill {
-        return exit_with(skill::install(dir));
+        return exit_with(agent::skill::install(dir));
+    }
+    if args.hook {
+        agent::hook::run();
+        return ExitCode::SUCCESS;
+    }
+    if let Some(file) = &args.install_hook {
+        return exit_with(agent::hook::install(file));
+    }
+    if let Some(file) = &args.uninstall_hook {
+        return exit_with(agent::hook::uninstall(file));
     }
     if let Some(root) = &args.build_index {
         return build_index(root);
@@ -47,7 +56,7 @@ fn main() -> ExitCode {
         return exit_with(index::daemon::stop(root));
     }
     if args.mcp {
-        return exit_with(mcp::serve().map(|()| String::new()));
+        return exit_with(agent::mcp::serve().map(|()| String::new()));
     }
     if let Some(cmd) = args.structure() {
         return match args.structure_ctx().and_then(|ctx| graph::run(&cmd, &ctx)) {
