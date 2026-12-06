@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" font-family="Inter, 'Noto Sans', 'DejaVu Sans', sans-serif">
+<rect width="1200" height="630" fill="#09090b"/>
+<rect x="0.5" y="0.5" width="1199" height="629" fill="none" stroke="#27272a"/>
+<rect x="64" y="60" width="56" height="56" rx="14" fill="#18181b" stroke="#27272a"/>
+<path d="M82 76 L98 88 L82 100" fill="none" stroke="#ea580c" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="102" y="97" width="10" height="5" rx="2.5" fill="#fafafa"/>
+<text x="136" y="100" fill="#fafafa" font-size="34" font-weight="700">scant</text>
+<text x="64" y="206" fill="#fafafa" font-size="58" font-weight="800" letter-spacing="-1.5">Search that fits in</text>
+<text x="64" y="270" fill="#fafafa" font-size="58" font-weight="800" letter-spacing="-1.5">a context window.</text>
+<text x="64" y="324" fill="#a1a1aa" font-size="21">grep for AI agents. Small ranked output, 5 ms searches</text>
+<text x="64" y="354" fill="#a1a1aa" font-size="21">on a 2.8 GB tree. One binary for Linux, macOS, Windows.</text>
+<rect x="64" y="400" width="570" height="52" rx="10" fill="#18181b" stroke="#27272a"/>
+<text x="84" y="434" fill="#fafafa" font-size="15" font-family="'DejaVu Sans Mono', monospace">curl -fsSL sheduxdevworks.github.io/scant/install.sh | sh</text>
+<text x="64" y="500" fill="#71717a" font-size="19">cargo install scant   ·   MIT   ·   Rust</text>
+<text x="64" y="572" fill="#ea580c" font-size="22" font-weight="600">sheduxdevworks.github.io/scant</text>
+
+<g transform="translate(650,64)">
+  <text x="0" y="22" fill="#a1a1aa" font-size="18">Search time, 2.8 GB tree, 155k files</text>
+  <text x="0" y="68" fill="#d4d4d8" font-size="18">ripgrep</text>
+  <rect x="120" y="50" width="300" height="26" rx="6" fill="#52525b"/><text x="430" y="69" fill="#a1a1aa" font-size="17">256 ms</text>
+  <text x="0" y="108" fill="#fafafa" font-size="18" font-weight="600">scant</text>
+  <rect x="120" y="90" width="11" height="26" rx="3" fill="#ea580c"/><text x="141" y="109" fill="#ea580c" font-size="17" font-weight="700">9 ms</text>
+
+  <text x="0" y="186" fill="#a1a1aa" font-size="18">Output on a broad query</text>
+  <text x="0" y="232" fill="#d4d4d8" font-size="18">ripgrep</text>
+  <rect x="120" y="214" width="300" height="26" rx="6" fill="#52525b"/><text x="430" y="233" fill="#a1a1aa" font-size="17">980,610 tok</text>
+  <text x="0" y="272" fill="#fafafa" font-size="18" font-weight="600">scant</text>
+  <rect x="120" y="254" width="3" height="26" rx="1" fill="#ea580c"/><text x="133" y="273" fill="#ea580c" font-size="17" font-weight="700">572 tok</text>
+
+  <text x="0" y="350" fill="#a1a1aa" font-size="18">Index size</text>
+  <text x="0" y="396" fill="#d4d4d8" font-size="18">fast-grep</text>
+  <rect x="120" y="378" width="300" height="26" rx="6" fill="#52525b"/><text x="430" y="397" fill="#a1a1aa" font-size="17">6,419 MB</text>
+  <text x="0" y="436" fill="#d4d4d8" font-size="18">tgrep</text>
+  <rect x="120" y="418" width="67" height="26" rx="6" fill="#52525b"/><text x="197" y="437" fill="#a1a1aa" font-size="17">1,441 MB</text>
+  <text x="0" y="476" fill="#fafafa" font-size="18" font-weight="600">scant</text>
+  <rect x="120" y="458" width="6" height="26" rx="2" fill="#ea580c"/><text x="136" y="477" fill="#ea580c" font-size="17" font-weight="700">99 MB</text>
+  <text x="0" y="530" fill="#71717a" font-size="14">Median of warm runs, scant with daemon running. Method and caveats:</text>
+  <text x="0" y="550" fill="#71717a" font-size="14">sheduxdevworks.github.io/scant/docs/comparison-bench.html</text>
+</g>
+</svg>
