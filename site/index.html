@@ -77,13 +77,15 @@ footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--mut);fon
 .prompt .copy{position:absolute;top:10px;right:10px}
 .prompt pre{white-space:pre-wrap;padding-right:90px}
 @media (max-width:760px){.steps{grid-template-columns:1fr}}
+.table-scroll{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius)}.table-scroll table{border:0;min-width:640px}
+.linkcard{text-decoration:none;color:inherit;transition:border-color .15s}.linkcard:hover{border-color:var(--mut)}
 </style>
 </head>
 <body>
 <div class="wrap">
 <header>
   <a class="brand" href="#top"><img src="assets/logo.svg" alt="">scant</a>
-  <nav><a href="https://github.com/sheduxdevworks/scant/tree/master/docs">Docs</a><a href="#benchmarks">Benchmarks</a><a href="#compare">Compare</a><a class="star" href="https://github.com/sheduxdevworks/scant" aria-label="Star scant on GitHub">&#9733; Star <span id="stars-nav" class="count"></span></a></nav>
+  <nav><a href="docs/index.html">Docs</a><a href="#benchmarks">Benchmarks</a><a href="#compare">Compare</a><a class="star" href="https://github.com/sheduxdevworks/scant" aria-label="Star scant on GitHub">&#9733; Star <span id="stars-nav" class="count"></span></a></nav>
 </header>
 
 <main id="top">
@@ -160,7 +162,7 @@ vendor/wasip3-0.7.0+wasi-0.3.0/src/imports.rs
 
 <section id="benchmarks">
   <h2>Benchmarks</h2>
-  <p class="sub">The cargo registry, 155k files, 2.8 GB. Median of 5 warm runs. Without the index scant ties with ripgrep, because it uses the same engine. The gain comes from the index, the daemon and the output rules. <a href="https://github.com/sheduxdevworks/scant/blob/master/docs/benchmarks.md">All tables and the method</a>.</p>
+  <p class="sub">The cargo registry, 155k files, 2.8 GB. Median of 5 warm runs. Without the index scant ties with ripgrep, because it uses the same engine. The gain comes from the index, the daemon and the output rules. <a href="docs/benchmarks.html">All tables and the method</a>.</p>
   <div class="charts">
     <img src="assets/bench-cargo-registry-time.svg" alt="Search time on the cargo registry, scant with daemon is the fastest" loading="lazy">
     <img src="assets/bench-cargo-registry-tokens.svg" alt="Output tokens on the cargo registry, scant prints far fewer" loading="lazy">
@@ -181,19 +183,36 @@ vendor/wasip3-0.7.0+wasi-0.3.0/src/imports.rs
 </section>
 
 <section id="compare">
-  <h2>scant and ripgrep</h2>
-  <p class="sub">ripgrep is excellent and scant builds on its crates. Each has its place.</p>
-  <table>
-    <thead><tr><th></th><th>ripgrep</th><th>scant</th></tr></thead>
+  <h2>scant against the others</h2>
+  <p class="sub">Measured on the same 2.8 GB, 155k file tree, one tool at a time. ripgrep is excellent and scant builds on its crates. The index tools are the closest rivals.</p>
+  <div class="table-scroll"><table>
+    <thead><tr><th></th><th>scant daemon</th><th>ripgrep</th><th>tgrep</th><th>fast-grep</th></tr></thead>
     <tbody>
-      <tr><td>Speed, no index</td><td>265 ms</td><td>255 ms</td></tr>
-      <tr><td>Speed, index and daemon</td><td>no index mode</td><td class="y">3 to 51 ms</td></tr>
-      <tr><td>Output on a broad query</td><td>1,312,505 tokens</td><td class="y">638 tokens</td></tr>
-      <tr><td>Agent skill included</td><td>no</td><td class="y">yes</td></tr>
-      <tr><td>PCRE2, multiline, replace, context lines</td><td class="y">yes</td><td>not yet</td></tr>
+      <tr><td>Index size</td><td class="y">99 MB (3.4%)</td><td>none</td><td>1,441 MB (50%)</td><td>6,419 MB (224%)</td></tr>
+      <tr><td>Index build time</td><td class="y">10 s</td><td>none</td><td>23 s</td><td>137 s</td></tr>
+      <tr><td>Search, common word</td><td class="y">9 ms</td><td>256 ms</td><td>269 ms</td><td>361 ms</td></tr>
+      <tr><td>Search, phrase</td><td class="y">5 ms</td><td>248 ms</td><td>128 ms</td><td>309 ms</td></tr>
+      <tr><td>Search, no match</td><td class="y">3.5 ms</td><td>242 ms</td><td>84 ms</td><td>254 ms</td></tr>
+      <tr><td>Output, broad query</td><td class="y">572 tokens</td><td>980,610 tokens</td><td>942,464 tokens</td><td>980,564 tokens</td></tr>
+      <tr><td>Agent skill in the binary</td><td class="y">yes</td><td>no</td><td>not checked</td><td>integration guides</td></tr>
+      <tr><td>Context lines, multiline, replace</td><td>yes</td><td class="y">yes</td><td>context yes, rest not checked</td><td>not checked</td></tr>
+      <tr><td>Perl-style regex</td><td>yes, not full PCRE2</td><td class="y">PCRE2</td><td>not checked</td><td>not checked</td></tr>
     </tbody>
-  </table>
-  <p class="note">Measured on the 2.8 GB tree above. <a href="https://github.com/sheduxdevworks/scant/blob/master/docs/comparison.md">Full comparison</a>, including indexed tools that were not benchmarked.</p>
+  </table></div>
+  <p class="note">tgrep and fast-grep were run without their resident server modes, scant with its daemon running, so compare the index size and build time rows first. fastripgrep and hypergrep were killed at the 6 GB memory limit on this tree and have no numbers. <a href="docs/comparison-bench.html">All tables, method and caveats</a>.</p>
+</section>
+
+<section id="docs">
+  <h2>Documentation</h2>
+  <p class="sub">Searchable, with a page for every part. Press <code>/</code> in the docs to search.</p>
+  <div class="grid">
+    <a class="card linkcard" href="docs/install.html"><h3>Install</h3><p>macOS, Linux, Windows 10, 11 and Server, Docker, cargo.</p></a>
+    <a class="card linkcard" href="docs/usage.html"><h3>Usage and flags</h3><p>Every flag, context lines, multiline, replace, JSON.</p></a>
+    <a class="card linkcard" href="docs/agents.html"><h3>Use with AI agents</h3><p>A prompt to paste, the skill, machine readable output.</p></a>
+    <a class="card linkcard" href="docs/index-and-daemon.html"><h3>Index and daemon</h3><p>Millisecond searches on huge trees, and why it stays correct.</p></a>
+    <a class="card linkcard" href="docs/benchmarks.html"><h3>Benchmarks</h3><p>Method, charts and every number.</p></a>
+    <a class="card linkcard" href="docs/comparison.html"><h3>Compared with others</h3><p>Where scant wins, ties and loses.</p></a>
+  </div>
 </section>
 
 <section id="faq">

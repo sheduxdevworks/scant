@@ -3,7 +3,7 @@ name: Pages
 on:
   push:
     branches: [master]
-    paths: ["site/**", "docs/**", "README.md", "llms.txt", "install.sh", "install.ps1", ".github/workflows/pages.yml"]
+    paths: ["site/**", "docs/**", "README.md", "DESIGN.md", "CHANGELOG.md", "SECURITY.md", "CONTRIBUTING.md", "llms.txt", "install.sh", "install.ps1", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -23,10 +23,12 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Assemble site
+      - name: Build site
         run: |
+          npm install --prefix site --no-audit --no-fund
           mkdir -p _site/assets
-          cp -r site/* _site/
+          node site/build.mjs _site
+          cp site/index.html _site/index.html
           cp docs/assets/*.svg _site/assets/
           cp install.sh install.ps1 llms.txt _site/
           cat README.md docs/README.md docs/install.md docs/usage.md docs/agents.md docs/updates.md docs/index-and-daemon.md docs/how-it-works.md docs/comparison.md docs/comparison-bench.md docs/faq.md > _site/llms-full.txt
