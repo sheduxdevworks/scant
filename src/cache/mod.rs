@@ -37,7 +37,8 @@ pub fn trace(msg: impl FnOnce() -> String) {
     if std::env::var_os("SCANT_CACHE_TRACE").is_some() {
         static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
         let t = START.get_or_init(std::time::Instant::now).elapsed();
-        eprintln!("scant cache: {} ({t:.1?})", msg());
+        let line = format!("scant cache: {} ({t:.1?})\n", msg());
+        let _ = std::io::Write::write_all(&mut std::io::stderr(), line.as_bytes());
     }
 }
 

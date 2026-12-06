@@ -53,7 +53,9 @@ fn main() -> ExitCode {
     }
     match result {
         Ok(report) => {
-            print!("{}", render::render(&report, &args.output()));
+            // A reader that stops early (head, grep -q) is not an error.
+            let out = render::render(&report, &args.output());
+            let _ = std::io::Write::write_all(&mut std::io::stdout().lock(), out.as_bytes());
             if report.total_matches() == 0
                 && !args.multiline
                 && args.pattern.as_deref().is_some_and(|p| p.contains("\\n"))

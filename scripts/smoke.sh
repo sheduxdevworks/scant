@@ -49,7 +49,8 @@ for _ in $(seq 1 100); do
   sleep 0.1
 done
 find "$C" -name sig.bin | grep -q .
-SCANT_CACHE_TRACE=1 "$BIN" unique_needle_xyz . 2>&1 | grep -q "cache: warm"
+out="$(SCANT_CACHE_TRACE=1 "$BIN" unique_needle_xyz . 2>&1)"
+echo "$out" | grep -q "cache: warm"
 "$BIN" unique_needle_xyz . | grep -q needle.rs
 step "cache sees an edit, a new file and a deletion"
 echo "cache_edit_marker" >> src/a/f2.rs
@@ -59,9 +60,12 @@ rm src/a/f3.rs
 "$BIN" cache_new_marker . | grep -q cache_new.rs
 if "$BIN" -l "marker = 3;" . | grep -q "f3.rs"; then echo "deleted file reported"; exit 1; fi
 step "cache off"
-if SCANT_NO_CACHE=1 SCANT_CACHE_TRACE=1 "$BIN" unique_needle_xyz . 2>&1 | grep -q "cache: warm"; then echo "cache used while off"; exit 1; fi
+out="$(SCANT_NO_CACHE=1 SCANT_CACHE_TRACE=1 "$BIN" unique_needle_xyz . 2>&1)"
+if echo "$out" | grep -q "cache: warm"; then echo "cache used while off"; exit 1; fi
 unset SCANT_CACHE_DIR SCANT_CACHE_MIN_FILES
 rm -rf "$C"
+step "a reader that stops early is not a crash"
+"$BIN" item . | head -1 >/dev/null
 step "skill install"
 "$BIN" --install-skill=skills | grep -q installed
 test -f skills/scant/SKILL.md
