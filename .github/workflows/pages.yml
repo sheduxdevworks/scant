@@ -3,7 +3,7 @@ name: Pages
 on:
   push:
     branches: [master]
-    paths: ["site/**", "docs/**", "README.md", "DESIGN.md", "CHANGELOG.md", "SECURITY.md", "CONTRIBUTING.md", "llms.txt", "install.sh", "install.ps1", ".github/workflows/pages.yml"]
+    paths: ["site/**", "docs/**", "README.md", "CHANGELOG.md", ".github/SECURITY.md", ".github/CONTRIBUTING.md", "llms.txt", "install.sh", "install.ps1", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:

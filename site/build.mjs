@@ -33,11 +33,11 @@ const NAV = [
     { slug: "comparison-bench", title: "Benchmark against other tools", file: "docs/comparison-bench.md" },
   ]},
   { group: "Project", pages: [
-    { slug: "design", title: "Design notes", file: "DESIGN.md" },
+    { slug: "design", title: "Design notes", file: "docs/design.md" },
     { slug: "changelog", title: "Changelog", file: "CHANGELOG.md" },
     { slug: "releasing", title: "Releasing", file: "docs/releasing.md" },
-    { slug: "contributing", title: "Contributing", file: "CONTRIBUTING.md" },
-    { slug: "security", title: "Security policy", file: "SECURITY.md" },
+    { slug: "contributing", title: "Contributing", file: ".github/CONTRIBUTING.md" },
+    { slug: "security", title: "Security policy", file: ".github/SECURITY.md" },
   ]},
 ];
 const pages = NAV.flatMap((g) => g.pages.map((p) => ({ ...p, group: g.group })));
@@ -61,7 +61,7 @@ function render(md) {
   renderer.link = function ({ href, title, tokens }) {
     const inner = this.parser.parseInline(tokens);
     let url = href;
-    const m = /^(?:\.{0,2}\/)*(?:docs\/)?([\w-]+\.md)(#.*)?$/i.exec(href);
+    const m = /^(?:\.{0,2}\/)*(?:docs\/|\.github\/)?([\w-]+\.md)(#.*)?$/i.exec(href);
     if (m && bySource.has(m[1])) url = bySource.get(m[1]).slug + ".html" + (m[2] || "");
     else if (/^(?:\.\.\/)?(?:docs\/)?(?:src|bench|scripts|skill|site)\//.test(href)) url = REPO + "/blob/master/" + href.replace(/^(\.\.\/)?(docs\/)?/, "");
     else if (/^(?:\.\.\/)?[A-Z]+\.md$/.test(href)) url = REPO + "/blob/master/" + href.replace(/^\.\.\//, "");

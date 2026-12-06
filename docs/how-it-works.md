@@ -1,6 +1,6 @@
 # How it works
 
-The long version, with sources and every measurement, is in [DESIGN.md](https://github.com/sheduxdevworks/scant/blob/master/DESIGN.md). This page is the short one.
+The long version, with sources and every measurement, is in [design notes](design.md). This page is the short one.
 
 ## Search
 
@@ -27,4 +27,4 @@ The daemon holds the index in memory, so a search is one local round trip plus r
 * Deduplicating identical files. A big win on a package registry and almost nothing elsewhere.
 * Sparse n-grams. They make the index larger, not smaller.
 
-See DESIGN.md for the numbers.
+See the [design notes](design.md) for the numbers.
