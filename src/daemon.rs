@@ -10,10 +10,8 @@ use crate::index::{self, Index};
 use crate::noise;
 use crate::plan;
 use notify::{EventKind, RecursiveMode, Watcher};
-use std::collections::hash_map::RandomState;
 use std::collections::HashSet;
 use std::fs;
-use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -71,9 +69,11 @@ fn connect(root: &Path) -> Option<(TcpStream, String)> {
     Some((stream, ep.token))
 }
 
-fn new_token() -> String {
-    let make = || RandomState::new().build_hasher().finish();
-    format!("{:016x}{:016x}", make(), make())
+/// 256 random bits from the operating system's CSPRNG.
+fn new_token() -> Result<String, String> {
+    let mut buf = [0u8; 32];
+    getrandom::fill(&mut buf).map_err(|e| format!("no secure random source, {e}"))?;
+    Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Ask a running daemon for candidate files. None means: search the normal way.
@@ -177,7 +177,7 @@ pub fn serve(root: &Path) -> Result<(), String> {
     let index = Index::load_root(&root).ok_or("no index, run --build-index first")?;
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let token = Arc::new(new_token());
+    let token = Arc::new(new_token()?);
     // Edits made while no daemon ran are not in any event stream, so seed them now.
     let dirty: HashSet<String> = index.stale_paths().into_iter().collect();
     let state: Shared = Arc::new(Mutex::new(State {
@@ -198,6 +198,15 @@ pub fn serve(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn same_token(given: &str, token: &str) -> bool {
+    given.len() == token.len()
+        && given
+            .bytes()
+            .zip(token.bytes())
+            .fold(0u8, |d, (a, b)| d | (a ^ b))
+            == 0
+}
+
 fn handle(stream: TcpStream, state: &Shared, root: &Path, token: &str) {
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let mut line = String::new();
@@ -213,7 +222,7 @@ fn handle(stream: TcpStream, state: &Shared, root: &Path, token: &str) {
     let (Some(verb), Some(given)) = (parts.next(), parts.next()) else {
         return;
     };
-    if given != token {
+    if !same_token(given, token) {
         return;
     }
     match verb {
