@@ -7,7 +7,7 @@ use std::path::PathBuf;
 #[command(name = "scant", version, about = "Token-lean code search")]
 pub struct Args {
     /// Regex (or literal with -F). Smart case unless -i or -s is given.
-    #[arg(required_unless_present_any = ["build_index", "daemon", "daemon_stop", "serve"])]
+    #[arg(required_unless_present_any = ["build_index", "daemon", "daemon_stop", "serve", "install_skill", "print_skill"])]
     pub pattern: Option<String>,
     /// Files or directories to search.
     #[arg(default_value = ".")]
@@ -65,6 +65,12 @@ pub struct Args {
     pub daemon_stop: Option<PathBuf>,
     #[arg(long, hide = true)]
     pub serve: Option<PathBuf>,
+    /// Install the agent skill to DIR/scant/SKILL.md (default ~/.claude/skills).
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "", value_name = "DIR")]
+    pub install_skill: Option<String>,
+    /// Print the agent skill and exit.
+    #[arg(long)]
+    pub print_skill: bool,
     /// Do not use an existing index.
     #[arg(long)]
     pub no_index: bool,
@@ -82,7 +88,11 @@ pub enum Output {
 impl Args {
     pub fn query(&self) -> Query {
         let pattern = self.pattern.clone().unwrap_or_default();
-        let mut regex = if self.fixed { regex::escape(&pattern) } else { pattern.clone() };
+        let mut regex = if self.fixed {
+            regex::escape(&pattern)
+        } else {
+            pattern.clone()
+        };
         if self.word {
             regex = format!(r"\b(?:{regex})\b");
         }
@@ -112,7 +122,10 @@ impl Args {
             Output::Count
         } else {
             let l = self.limits();
-            Output::Hits { max: l.max, budget_chars: l.budget_chars }
+            Output::Hits {
+                max: l.max,
+                budget_chars: l.budget_chars,
+            }
         }
     }
 

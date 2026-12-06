@@ -60,8 +60,13 @@ impl PathFilter {
     }
 
     pub fn allows(&self, path: &std::path::Path) -> bool {
-        self.overrides.as_ref().is_none_or(|o| !o.matched(path, false).is_ignore())
-            && self.types.as_ref().is_none_or(|t| !t.matched(path, false).is_ignore())
+        self.overrides
+            .as_ref()
+            .is_none_or(|o| !o.matched(path, false).is_ignore())
+            && self
+                .types
+                .as_ref()
+                .is_none_or(|t| !t.matched(path, false).is_ignore())
     }
 }
 
@@ -77,7 +82,9 @@ pub fn parallel(spec: &WalkSpec) -> Result<WalkParallel, String> {
     if spec.skip_noise {
         wb.filter_entry(|e| {
             let is_dir = e.file_type().is_some_and(|t| t.is_dir());
-            !(is_dir && e.depth() > 0 && noise::is_skip_dir(e.file_name().to_string_lossy().as_ref()))
+            !(is_dir
+                && e.depth() > 0
+                && noise::is_skip_dir(e.file_name().to_string_lossy().as_ref()))
         });
     }
     if !spec.globs.is_empty() {

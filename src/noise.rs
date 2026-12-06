@@ -4,10 +4,24 @@ pub const MAX_BYTES: u64 = 1 << 20;
 const BINARY_PROBE: usize = 8192;
 const MINIFIED_AVG_LINE: usize = 400;
 const SKIP_DIRS: [&str; 8] = [
-    "node_modules", "target", "dist", "build", ".git", ".next", "__pycache__", ".venv",
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    ".git",
+    ".next",
+    "__pycache__",
+    ".venv",
 ];
 const SKIP_SUFFIXES: [&str; 8] = [
-    ".lock", ".min.js", ".min.css", ".map", "package-lock.json", "pnpm-lock.yaml", "go.sum", ".bun.lockb",
+    ".lock",
+    ".min.js",
+    ".min.css",
+    ".map",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "go.sum",
+    ".bun.lockb",
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,7 +37,10 @@ pub fn is_skip_dir(name: &str) -> bool {
 }
 
 pub fn is_generated(path: &Path) -> bool {
-    let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy())
+        .unwrap_or_default();
     SKIP_SUFFIXES.iter().any(|s| name.ends_with(s))
 }
 

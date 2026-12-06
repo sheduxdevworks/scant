@@ -5,6 +5,7 @@ mod noise;
 mod plan;
 mod render;
 mod search;
+mod skill;
 mod walk;
 
 use clap::Parser;
@@ -12,6 +13,13 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args = cli::Args::parse();
+    if args.print_skill {
+        print!("{}", skill::SKILL);
+        return ExitCode::SUCCESS;
+    }
+    if let Some(dir) = &args.install_skill {
+        return exit_with(skill::install(dir));
+    }
     if let Some(root) = &args.build_index {
         return build_index(root);
     }

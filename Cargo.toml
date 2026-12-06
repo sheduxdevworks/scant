@@ -2,7 +2,16 @@
 name = "scant"
 version = "0.1.0"
 edition = "2021"
-description = "Token-lean code search. Capped, grouped, truncated output by default."
+rust-version = "1.82"
+description = "Token-lean code search for AI coding agents. Capped, grouped output, optional in-memory index daemon."
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/sheduxdevworks/scant"
+homepage = "https://sheduxdevworks.github.io/scant"
+documentation = "https://github.com/sheduxdevworks/scant/tree/master/docs"
+keywords = ["grep", "search", "ripgrep", "ai-agents", "cli"]
+categories = ["command-line-utilities", "development-tools"]
+include = ["src/**", "skill/**", "README.md", "LICENSE", "DESIGN.md", "Cargo.toml"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -17,3 +26,14 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/scant-{ target }{ archive-suffix }"
+bin-dir = "scant-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-pc-windows-msvc]
+pkg-fmt = "zip"

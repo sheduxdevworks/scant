@@ -90,7 +90,8 @@ impl IndexView {
     }
 
     fn rules_out(&self, path: &Path, meta: &fs::Metadata) -> bool {
-        std::path::absolute(path).is_ok_and(|abs| self.index.can_skip(&abs, meta, self.allowed.as_deref()))
+        std::path::absolute(path)
+            .is_ok_and(|abs| self.index.can_skip(&abs, meta, self.allowed.as_deref()))
     }
 }
 
@@ -113,7 +114,13 @@ pub fn run(q: &Query) -> Result<Report, String> {
             if let Ok(e) = entry {
                 if e.file_type().is_some_and(|t| t.is_file()) {
                     seen.fetch_add(1, Ordering::Relaxed);
-                    let _ = tx.send(scan(e.path(), e.path(), &re, &limits, view.as_ref().as_ref()));
+                    let _ = tx.send(scan(
+                        e.path(),
+                        e.path(),
+                        &re,
+                        &limits,
+                        view.as_ref().as_ref(),
+                    ));
                 }
             }
             WalkState::Continue
@@ -121,12 +128,18 @@ pub fn run(q: &Query) -> Result<Report, String> {
     });
     drop(tx);
     let mut report = finish(rx);
-    report.suggest_index = view.is_none() && q.use_index && seen.load(Ordering::Relaxed) > BIG_TREE_FILES;
+    report.suggest_index =
+        view.is_none() && q.use_index && seen.load(Ordering::Relaxed) > BIG_TREE_FILES;
     Ok(report)
 }
 
 fn finish(outcomes: impl IntoIterator<Item = Scan>) -> Report {
-    let mut report = Report { files: Vec::new(), skipped: Skipped::default(), partial: false, suggest_index: false };
+    let mut report = Report {
+        files: Vec::new(),
+        skipped: Skipped::default(),
+        partial: false,
+        suggest_index: false,
+    };
     for outcome in outcomes {
         match outcome {
             Scan::Found(f) => report.files.push(f),
@@ -138,13 +151,23 @@ fn finish(outcomes: impl IntoIterator<Item = Scan>) -> Report {
         }
     }
     // Definitions first, then densest files, so a cut drops the least useful hits.
-    report.files.sort_by(|a, b| b.defs.cmp(&a.defs).then(b.count.cmp(&a.count)).then_with(|| a.path.cmp(&b.path)));
+    report.files.sort_by(|a, b| {
+        b.defs
+            .cmp(&a.defs)
+            .then(b.count.cmp(&a.count))
+            .then_with(|| a.path.cmp(&b.path))
+    });
     report
 }
 
 fn daemon_candidates(q: &Query) -> Option<daemon::Candidates> {
-    let eligible = q.use_index && q.walk.matches_index_rules() && q.limits.max_bytes == noise::MAX_BYTES;
-    if eligible { daemon::candidates(&q.walk.roots, &q.regex, q.case_insensitive) } else { None }
+    let eligible =
+        q.use_index && q.walk.matches_index_rules() && q.limits.max_bytes == noise::MAX_BYTES;
+    if eligible {
+        daemon::candidates(&q.walk.roots, &q.regex, q.case_insensitive)
+    } else {
+        None
+    }
 }
 
 /// Scan only the files the daemon named, in parallel, with no directory walk.
@@ -161,13 +184,19 @@ fn scan_list(q: &Query, re: &Regex, found: daemon::Candidates) -> Result<Report,
         .iter()
         .filter_map(|rel| {
             let abs = found.root.join(rel);
-            let shown = roots.iter().find_map(|(given, abs_root)| abs.strip_prefix(abs_root).ok().map(|rest| given.join(rest)))?;
+            let shown = roots.iter().find_map(|(given, abs_root)| {
+                abs.strip_prefix(abs_root).ok().map(|rest| given.join(rest))
+            })?;
             filter.allows(&shown).then_some((abs, shown))
         })
         .collect();
     let next = AtomicUsize::new(0);
     let hits = AtomicUsize::new(0);
-    let enough = if q.exact { usize::MAX } else { q.limits.max.saturating_mul(2) };
+    let enough = if q.exact {
+        usize::MAX
+    } else {
+        q.limits.max.saturating_mul(2)
+    };
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let (tx, rx) = mpsc::channel();
     std::thread::scope(|s| {
@@ -176,7 +205,9 @@ fn scan_list(q: &Query, re: &Regex, found: daemon::Candidates) -> Result<Report,
             let (jobs, next, hits, limits) = (&jobs, &next, &hits, &q.limits);
             s.spawn(move || {
                 while hits.load(Ordering::Relaxed) < enough {
-                    let Some((abs, shown)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                    let Some((abs, shown)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                        break;
+                    };
                     let outcome = scan(abs, shown, re, limits, None);
                     if let Scan::Found(f) = &outcome {
                         hits.fetch_add(f.count.min(limits.per_file), Ordering::Relaxed);
@@ -204,14 +235,18 @@ fn scan(path: &Path, shown: &Path, re: &Regex, lim: &Limits, view: Option<&Index
     if lim.skip_noise && noise::is_generated(path) {
         return Scan::Skip(Reason::Generated);
     }
-    let Ok(meta) = fs::metadata(path) else { return Scan::Miss };
+    let Ok(meta) = fs::metadata(path) else {
+        return Scan::Miss;
+    };
     if meta.len() > lim.max_bytes {
         return Scan::Skip(Reason::Large);
     }
     if view.is_some_and(|v| v.rules_out(path, &meta)) {
         return Scan::Miss;
     }
-    let Ok(data) = fs::read(path) else { return Scan::Miss };
+    let Ok(data) = fs::read(path) else {
+        return Scan::Miss;
+    };
     if !re.is_match(&data) {
         return Scan::Miss;
     }
@@ -258,16 +293,29 @@ struct Tally {
 
 impl Tally {
     fn new(cap: usize) -> Self {
-        Tally { cap, count: 0, defs: Vec::new(), uses: Vec::new(), def_count: 0 }
+        Tally {
+            cap,
+            count: 0,
+            defs: Vec::new(),
+            uses: Vec::new(),
+            def_count: 0,
+        }
     }
 
     fn push(&mut self, line: usize, text: &[u8], col: usize, width: usize) {
         self.count += 1;
         let is_def = is_definition(text);
         self.def_count += usize::from(is_def);
-        let bucket = if is_def { &mut self.defs } else { &mut self.uses };
+        let bucket = if is_def {
+            &mut self.defs
+        } else {
+            &mut self.uses
+        };
         if bucket.len() < self.cap {
-            bucket.push(Hit { line, text: window(text, col, width) });
+            bucket.push(Hit {
+                line,
+                text: window(text, col, width),
+            });
         }
     }
 
@@ -277,16 +325,40 @@ impl Tally {
         hits.extend(self.uses.into_iter().take(room));
         hits.truncate(self.cap);
         hits.sort_by_key(|h| h.line);
-        FileResult { path, count: self.count, defs: self.def_count, hits }
+        FileResult {
+            path,
+            count: self.count,
+            defs: self.def_count,
+            hits,
+        }
     }
 }
 
 const DEF_PREFIXES: [&[u8]; 9] = [
-    b"pub(crate) ", b"pub ", b"export ", b"default ", b"async ", b"public ", b"private ", b"static ", b"abstract ",
+    b"pub(crate) ",
+    b"pub ",
+    b"export ",
+    b"default ",
+    b"async ",
+    b"public ",
+    b"private ",
+    b"static ",
+    b"abstract ",
 ];
 const DEF_KEYWORDS: [&[u8]; 13] = [
-    b"fn ", b"def ", b"class ", b"struct ", b"enum ", b"trait ", b"impl ", b"interface ", b"type ", b"function ",
-    b"func ", b"fun ", b"mod ",
+    b"fn ",
+    b"def ",
+    b"class ",
+    b"struct ",
+    b"enum ",
+    b"trait ",
+    b"impl ",
+    b"interface ",
+    b"type ",
+    b"function ",
+    b"func ",
+    b"fun ",
+    b"mod ",
 ];
 
 fn is_definition(line: &[u8]) -> bool {
@@ -313,5 +385,10 @@ fn window(line: &[u8], match_start: usize, width: usize) -> String {
     let start = before.saturating_sub(width / 3);
     let cut: String = body.chars().skip(start).take(width).collect();
     let more = body.chars().count() > start + width;
-    format!("{}{}{}", if start > 0 { "…" } else { "" }, cut, if more { "…" } else { "" })
+    format!(
+        "{}{}{}",
+        if start > 0 { "…" } else { "" },
+        cut,
+        if more { "…" } else { "" }
+    )
 }

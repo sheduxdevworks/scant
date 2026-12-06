@@ -1,42 +1,181 @@
-# scant
+<a id="readme-top"></a>
 
-Fast Rust search CLI built for AI coding agents. Same engine family as ripgrep (`ignore` + `regex`), but the default output is small.
+<div align="center">
+  <a href="https://github.com/sheduxdevworks/scant">
+    <img src="docs/assets/logo.svg" alt="scant logo" width="84" height="84">
+  </a>
 
-## Why
-Plain grep and rg print every match, repeat the path on every line, and dump minified bundles and lockfiles. That burns tokens. scant:
+  <h1>scant</h1>
 
-- groups hits under one file header, no repeated paths
-- caps matches (40 total, 5 per file) and tells you what was cut
-- stops at an output budget (about 1200 tokens, `-b`) and ranks definitions and dense files first, so a cut drops the least useful hits
-- trims long lines to a window around the match
-- skips binaries, minified files, lockfiles, build output, files over 1 MB, and reports how many
-- no colors, no decoration
+  <p><strong>Code search for AI agents. Small output, big speed.</strong><br>
+  One static binary for Linux, macOS and Windows. Works like grep, prints up to 2000 times fewer tokens on broad queries.</p>
 
-## Big trees
-`scant --build-index=ROOT` writes a trigram index to `ROOT/.scant/` covering every folder below ROOT. `scant --daemon=ROOT` keeps it in memory and watches the tree with inotify. Searches then skip the directory walk and read only candidate files.
+  <p>
+    <a href="https://github.com/sheduxdevworks/scant/actions/workflows/ci.yml"><img src="https://github.com/sheduxdevworks/scant/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+    <a href="https://github.com/sheduxdevworks/scant/releases"><img src="https://img.shields.io/github/v/release/sheduxdevworks/scant?style=flat-square&color=ea580c" alt="Release"></a>
+    <a href="https://crates.io/crates/scant"><img src="https://img.shields.io/crates/v/scant?style=flat-square&color=ea580c" alt="crates.io"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/sheduxdevworks/scant?style=flat-square" alt="License"></a>
+    <img src="https://img.shields.io/badge/platforms-linux%20%7C%20macos%20%7C%20windows-444?style=flat-square" alt="Platforms">
+  </p>
 
-Measured on a 2.8 GB tree with 145k files. Index 93 MB (3.3 percent of source). Searches take 3 to 10 ms with the daemon and 240 to 360 ms without. A 59 MB tree gets a 1 to 2 MB index.
+  <p>
+    <a href="https://sheduxdevworks.github.io/scant"><strong>Website</strong></a> ·
+    <a href="docs/README.md"><strong>Docs</strong></a> ·
+    <a href="docs/benchmarks.md"><strong>Benchmarks</strong></a> ·
+    <a href="https://github.com/sheduxdevworks/scant/issues/new">Report a bug</a>
+  </p>
+</div>
 
-Correctness rules. Files changed or created since the build, including edits made while no daemon ran, are always scanned directly. If the watcher loses events the daemon says so and the search falls back to the normal path. The daemon exits after 30 idle minutes. `--no-index` ignores both.
+<details>
+  <summary>Table of contents</summary>
 
-Early stop. On the daemon path scanning stops once the output caps are comfortably filled and the footer says `partial`. `-c`, `-l` and `--all` stay exact.
+- [About](#about)
+- [Install](#install)
+- [Use it](#use-it)
+- [Use it with AI agents](#use-it-with-ai-agents)
+- [Fast on big trees](#fast-on-big-trees)
+- [Benchmarks](#benchmarks)
+- [Why not just ripgrep](#why-not-just-ripgrep)
+- [Platforms](#platforms)
+- [Limits](#limits)
+- [Contributing](#contributing)
+- [License](#license)
 
-Why the index is this size and what was ruled out is in DESIGN.md.
+</details>
+
+## About
+
+An agent searches a repository dozens of times per task. Plain grep and ripgrep print every match, repeat the path on every line, and walk the whole tree each time. That fills the context window and burns tokens.
+
+scant answers the same question with a small, ranked, capped result.
+
+```text
+$ scant "impl Drop for" .
+std/tests/thread_local/tests.rs
+34:impl Drop for NotifyOnDrop {
+69:impl Drop for Foo {
+124:impl Drop for S1 {
+140:impl Drop for S2 {
+175:impl Drop for S1 {
+  +5 more
+coretests/tests/array.rs
+207:impl Drop for Foo<'_> {
+```
+
+- Output is grouped by file, capped at about 1200 tokens, and every line is trimmed around the match.
+- Definitions (`fn`, `class`, `struct`) are ranked before call sites.
+- Binaries, lockfiles, minified files and build output are skipped, and the footer says how many.
+- On big trees an optional index plus a tiny background process answers in a few milliseconds.
+- The agent skill ships inside the binary, so there is nothing to clone.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ## Install
-```
-cargo install --path .
+
+Pick one.
+
+| Platform | Command |
+|---|---|
+| Linux, macOS | `curl -fsSL https://sheduxdevworks.github.io/scant/install.sh \| sh` |
+| Windows 10, 11, Server | `irm https://sheduxdevworks.github.io/scant/install.ps1 \| iex` |
+| Rust, prebuilt | `cargo binstall scant` |
+| Rust, from source | `cargo install scant` |
+| Docker | `docker run --rm -v "$PWD":/work ghcr.io/sheduxdevworks/scant "pattern" .` |
+
+The installers download a release asset, check its SHA256, and put `scant` in `~/.local/bin` (Linux, macOS) or `%LOCALAPPDATA%\Programs\scant` (Windows). Add `SCANT_SKILL=1` to also install the agent skill. Every release also lists plain archives for manual download.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Use it
+
+```sh
+scant "fn main" src          # regex, smart case, respects .gitignore
+scant -l -t rust "unsafe"    # only file names, only Rust files
+scant -c TODO                # match counts per file, exact
+scant -F "a.b(c)" -w         # literal, whole word
+scant --all "needle"         # remove every cap
 ```
 
-## Use
-```
-scant "fn main" src
-scant -l -t rust "unsafe"
-scant -c TODO
-scant --all "needle"
+Exit code 0 means a match, 1 no match, 2 an error. Full flag list in [docs/usage.md](docs/usage.md).
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Use it with AI agents
+
+```sh
+scant --install-skill        # writes ~/.claude/skills/scant/SKILL.md
+scant --print-skill          # print it for other agents
 ```
 
-Agent skill: `skill/scant/SKILL.md`.
+The skill tells the agent one default command, when to turn on the index, and how to read the footer. It is about 40 lines, so it costs almost nothing to keep loaded. Other agents can paste the output of `scant --print-skill` into their rules file. See [docs/agents.md](docs/agents.md).
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Fast on big trees
+
+```sh
+scant --build-index=.        # once, writes .scant/ (3 to 5 percent of source size)
+scant --daemon=.             # keeps it in memory, stops itself after 30 idle minutes
+```
+
+After that, searches skip the directory walk and read only files that can match. Edits and new files are always seen, including edits made while the daemon was not running. Details in [docs/index-and-daemon.md](docs/index-and-daemon.md).
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Benchmarks
+
+2.8 GB, 155k files (the cargo registry). Median of 5 warm runs. Reproduce with `bench/bench.py`.
+
+<img src="docs/assets/bench-cargo-registry-time.svg" alt="Search time on the cargo registry">
+
+| Query | ripgrep | scant, no index | scant, daemon | ripgrep output | scant output |
+|---|---|---|---|---|---|
+| `async fn` | 265 ms | 255 ms | **8.6 ms** | 1,312,505 tok | **638 tok** |
+| `tokio::spawn` | 280 ms | 273 ms | **5.1 ms** | 113,241 tok | **647 tok** |
+| `impl Drop for` | 277 ms | 275 ms | **6.1 ms** | 95,929 tok | **627 tok** |
+| no match | 259 ms | 284 ms | **3.4 ms** | 0 | 2 tok |
+
+Without the index scant runs at ripgrep speed, because it uses the same regex and walker crates. The speedup comes from the index and the daemon, the token saving comes from the output rules. Tokens are estimated as bytes / 4. More tables and a 47 MB corpus in [docs/benchmarks.md](docs/benchmarks.md).
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Why not just ripgrep
+
+ripgrep is excellent and scant builds on its crates. Use ripgrep when you need PCRE2, multiline matching, replacements, context lines or compressed files. Use scant when the reader is a language model or when the tree is large and you search it many times. [docs/comparison.md](docs/comparison.md) has the full, honest comparison, including tools that were not benchmarked here.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Platforms
+
+CI builds, tests and runs an end to end smoke test (index, daemon, file watching, skill install) on every push.
+
+| OS | Architectures |
+|---|---|
+| Linux (any distribution, static musl build) | x86_64, aarch64 |
+| macOS | Intel, Apple Silicon |
+| Windows 10, 11 | x86_64, ARM64 |
+| Windows Server 2022, 2025 | x86_64 |
+
+See [docs/platforms.md](docs/platforms.md) for what each CI job proves.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Limits
+
+- No context lines, multiline matching, replacement, or PCRE2 yet.
+- Patterns without a literal of three or more bytes cannot use the index and search the normal way.
+- With the daemon, scanning stops early once the output is full. The footer says so, and `-c`, `-l` and `--all` stay exact.
+- One daemon per root. Each uses one watcher, and very large trees can hit OS watcher limits. The search then falls back to the normal path.
+- Version 0.x. Flags may still change.
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
+## Contributing
+
+Issues and pull requests are welcome. Run `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` first. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
-MIT
+
+MIT. See [LICENSE](LICENSE).
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>

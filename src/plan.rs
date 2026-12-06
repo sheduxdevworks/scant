@@ -45,7 +45,12 @@ mod tests {
 
     #[test]
     fn plans() {
-        for (pat, ci) in [("tokio::spawn", false), ("RUSTSEC", false), ("a.*bcd", true), ("foo|bar", false)] {
+        for (pat, ci) in [
+            ("tokio::spawn", false),
+            ("RUSTSEC", false),
+            ("a.*bcd", true),
+            ("foo|bar", false),
+        ] {
             eprintln!("{pat} => {}", show(&plan(pat, ci)));
         }
     }

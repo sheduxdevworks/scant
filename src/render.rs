@@ -6,13 +6,21 @@ pub fn render(report: &Report, output: &Output) -> String {
     let mut out = String::new();
     match output {
         _ if report.files.is_empty() => out.push_str("no matches\n"),
-        Output::Files => report.files.iter().for_each(|f| out.push_str(&format!("{}\n", f.path))),
-        Output::Count => report.files.iter().for_each(|f| out.push_str(&format!("{}:{}\n", f.path, f.count))),
+        Output::Files => report
+            .files
+            .iter()
+            .for_each(|f| out.push_str(&format!("{}\n", f.path))),
+        Output::Count => report
+            .files
+            .iter()
+            .for_each(|f| out.push_str(&format!("{}:{}\n", f.path, f.count))),
         Output::Hits { max, budget_chars } => render_hits(report, *max, *budget_chars, &mut out),
     }
     skipped_line(&report.skipped, &mut out);
     if report.partial {
-        out.push_str("partial: stopped early, counts are lower bounds (use -c, -l or --all for exact)\n");
+        out.push_str(
+            "partial: stopped early, counts are lower bounds (use -c, -l or --all for exact)\n",
+        );
     }
     if report.suggest_index {
         out.push_str("hint: big tree, for faster searches run once: scant --build-index=. && scant --daemon=.\n");

@@ -16,7 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub const DIR: &str = ".scant";
 const FILE: &str = "index.bin";
 const MAGIC: &[u8; 8] = b"SCANT002";
-const SOCK: &str = "sock";
+const DAEMON_FILE: &str = "daemon";
 const FRESH_NS: u64 = 2_000_000_000;
 const FLAG_ALWAYS_SCAN: u8 = 5;
 const MIN_FILES_FOR_STOPS: usize = 64;
@@ -49,12 +49,22 @@ pub struct Stats {
     pub source_bytes: u64,
 }
 
-pub fn socket_path(root: &Path) -> PathBuf {
-    root.join(DIR).join(SOCK)
+pub fn daemon_path(root: &Path) -> PathBuf {
+    root.join(DIR).join(DAEMON_FILE)
+}
+
+/// Relative path with forward slashes on every platform, so index keys compare equal everywhere.
+pub fn rel_string(rel: &Path) -> String {
+    rel.components()
+        .map(|c| c.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 fn now_ns() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64)
 }
 
 fn mtime_ns(meta: &fs::Metadata) -> u64 {
@@ -65,7 +75,9 @@ fn mtime_ns(meta: &fs::Metadata) -> u64 {
 }
 
 fn key(a: u8, b: u8, c: u8) -> u32 {
-    (u32::from(a.to_ascii_lowercase()) << 16) | (u32::from(b.to_ascii_lowercase()) << 8) | u32::from(c.to_ascii_lowercase())
+    (u32::from(a.to_ascii_lowercase()) << 16)
+        | (u32::from(b.to_ascii_lowercase()) << 8)
+        | u32::from(c.to_ascii_lowercase())
 }
 
 fn grams_of(data: &[u8]) -> Vec<u32> {
@@ -87,7 +99,9 @@ fn index_file(path: &Path, size: u64) -> (u8, Vec<u32>) {
     if size > noise::MAX_BYTES {
         return (Reason::Large as u8, Vec::new());
     }
-    let Ok(data) = fs::read(path) else { return (FLAG_ALWAYS_SCAN, Vec::new()) };
+    let Ok(data) = fs::read(path) else {
+        return (FLAG_ALWAYS_SCAN, Vec::new());
+    };
     match noise::classify(&data) {
         Some(reason) => (reason as u8, Vec::new()),
         None => (0, grams_of(&data)),
@@ -101,10 +115,18 @@ pub fn build(root: &Path) -> Result<Stats, String> {
     let source_bytes = listed.iter().map(|f| f.1).sum();
     let (flags, lists) = scan_all(&root, &listed);
     let indexed = flags.iter().filter(|&&f| f == 0).count();
-    let stop_above = if indexed >= MIN_FILES_FOR_STOPS { indexed / STOP_DIVISOR } else { usize::MAX };
+    let stop_above = if indexed >= MIN_FILES_FOR_STOPS {
+        indexed / STOP_DIVISOR
+    } else {
+        usize::MAX
+    };
     let (mut stops, mut keys): (Vec<u32>, Vec<u32>) = (Vec::new(), Vec::new());
     for (g, ids) in &lists {
-        if ids.len() > stop_above { stops.push(*g) } else { keys.push(*g) }
+        if ids.len() > stop_above {
+            stops.push(*g)
+        } else {
+            keys.push(*g)
+        }
     }
     stops.sort_unstable();
     keys.sort_unstable();
@@ -112,9 +134,22 @@ pub fn build(root: &Path) -> Result<Stats, String> {
     let files = listed
         .into_iter()
         .zip(flags)
-        .map(|((rel, size, mtime), flag)| Entry { rel, mtime, size: size.min(u64::from(u32::MAX)) as u32, flag })
+        .map(|((rel, size, mtime), flag)| Entry {
+            rel,
+            mtime,
+            size: size.min(u64::from(u32::MAX)) as u32,
+            flag,
+        })
         .collect();
-    let index = Index { root: root.clone(), built_at, files, stops, keys, offsets, postings };
+    let index = Index {
+        root: root.clone(),
+        built_at,
+        files,
+        stops,
+        keys,
+        offsets,
+        postings,
+    };
     let index_bytes = index.save()?;
     Ok(Stats {
         files: index.files.len(),
@@ -127,6 +162,9 @@ pub fn build(root: &Path) -> Result<Stats, String> {
 }
 
 type Listed = Vec<(String, u64, u64)>;
+
+/// One worker's output: file flags and its partial postings.
+type Shard = (Vec<(usize, u8)>, HashMap<u32, Vec<u32>>);
 
 fn list_files(root: &Path) -> Result<Listed, String> {
     let (tx, rx) = mpsc::channel();
@@ -146,7 +184,7 @@ fn list_files(root: &Path) -> Result<Listed, String> {
     drop(tx);
     let mut listed: Listed = rx
         .into_iter()
-        .filter_map(|(p, s, m)| p.strip_prefix(root).ok().map(|r| (r.to_string_lossy().into_owned(), s, m)))
+        .filter_map(|(p, s, m)| p.strip_prefix(root).ok().map(|r| (rel_string(r), s, m)))
         .collect();
     listed.sort();
     Ok(listed)
@@ -155,7 +193,7 @@ fn list_files(root: &Path) -> Result<Listed, String> {
 fn scan_all(root: &Path, listed: &Listed) -> (Vec<u8>, HashMap<u32, Vec<u32>>) {
     let next = AtomicUsize::new(0);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let shards: Vec<(Vec<(usize, u8)>, HashMap<u32, Vec<u32>>)> = std::thread::scope(|s| {
+    let shards: Vec<Shard> = std::thread::scope(|s| {
         let workers: Vec<_> = (0..threads)
             .map(|_| {
                 s.spawn(|| {
@@ -163,7 +201,9 @@ fn scan_all(root: &Path, listed: &Listed) -> (Vec<u8>, HashMap<u32, Vec<u32>>) {
                     let mut lists: HashMap<u32, Vec<u32>> = HashMap::new();
                     loop {
                         let id = next.fetch_add(1, Ordering::Relaxed);
-                        let Some((rel, size, _)) = listed.get(id) else { break };
+                        let Some((rel, size, _)) = listed.get(id) else {
+                            break;
+                        };
                         let (flag, grams) = index_file(&root.join(rel), *size);
                         flags.push((id, flag));
                         for g in grams {
@@ -208,7 +248,11 @@ fn encode_list(out: &mut Vec<u8>, ids: &[u32]) {
     let k = mean_gap.ilog2();
     put_varint(out, ids.len() as u32);
     out.push(k as u8);
-    let mut bits = BitWriter { out, acc: 0, held: 0 };
+    let mut bits = BitWriter {
+        out,
+        acc: 0,
+        held: 0,
+    };
     let mut prev = -1i64;
     for &id in ids {
         let gap = (i64::from(id) - prev - 1) as u32;
@@ -376,7 +420,12 @@ impl Index {
             rel.push_str(std::str::from_utf8(r.take(tail)?).ok()?);
             let mtime = r.u64()?;
             let size = r.u32()?;
-            files.push(Entry { rel: rel.clone(), mtime, size, flag: r.take(1)?[0] });
+            files.push(Entry {
+                rel: rel.clone(),
+                mtime,
+                size,
+                flag: r.take(1)?[0],
+            });
             prev = rel;
         }
         let stops = r.deltas()?;
@@ -390,7 +439,15 @@ impl Index {
         }
         let post_n = r.varint()? as usize;
         let postings = r.take(post_n)?.to_vec();
-        Some(Index { root: root.to_path_buf(), built_at, files, stops, keys, offsets, postings })
+        Some(Index {
+            root: root.to_path_buf(),
+            built_at,
+            files,
+            stops,
+            keys,
+            offsets,
+            postings,
+        })
     }
 
     pub fn load_root(root: &Path) -> Option<Index> {
@@ -400,18 +457,26 @@ impl Index {
     /// Relative paths of files the plan allows. None means every file.
     pub fn candidate_rels(&self, plan: &Plan) -> Option<Vec<&str>> {
         let allowed = self.candidates(plan)?;
-        let rels = self.files.iter().zip(allowed).filter(|(e, ok)| *ok || e.flag == FLAG_ALWAYS_SCAN);
+        let rels = self
+            .files
+            .iter()
+            .zip(allowed)
+            .filter(|(e, ok)| *ok || e.flag == FLAG_ALWAYS_SCAN);
         Some(rels.map(|(e, _)| e.rel.as_str()).collect())
     }
 
     /// Files that differ from the index right now: new, changed, or too fresh to trust.
     pub fn stale_paths(&self) -> Vec<String> {
-        let Ok(listed) = list_files(&self.root) else { return Vec::new() };
+        let Ok(listed) = list_files(&self.root) else {
+            return Vec::new();
+        };
         listed
             .into_iter()
-            .filter(|(rel, size, mtime)| match self.files.binary_search_by(|e| e.rel.as_str().cmp(rel)) {
-                Ok(i) => !self.unchanged(&self.files[i], *size, *mtime),
-                Err(_) => true,
+            .filter(|(rel, size, mtime)| {
+                match self.files.binary_search_by(|e| e.rel.as_str().cmp(rel)) {
+                    Ok(i) => !self.unchanged(&self.files[i], *size, *mtime),
+                    Err(_) => true,
+                }
             })
             .map(|(rel, _, _)| rel)
             .collect()
@@ -427,7 +492,8 @@ impl Index {
     /// Nearest index at or above start.
     pub fn find(start: &Path) -> Option<Index> {
         let abs = std::path::absolute(start).ok()?;
-        abs.ancestors().find_map(|dir| Index::load(&dir.join(DIR).join(FILE), dir))
+        abs.ancestors()
+            .find_map(|dir| Index::load(&dir.join(DIR).join(FILE), dir))
     }
 
     fn decode(&self, i: usize) -> Vec<u32> {
@@ -436,7 +502,10 @@ impl Index {
         let (Some(count), Some(k)) = (head.varint(), head.take(1).map(|b| u32::from(b[0]))) else {
             return Vec::new();
         };
-        let mut bits = BitReader { buf: &bytes[head.pos..], pos: 0 };
+        let mut bits = BitReader {
+            buf: &bytes[head.pos..],
+            pos: 0,
+        };
         let mut out = Vec::with_capacity(count as usize);
         let mut next = 0u32;
         for _ in 0..count {
@@ -459,7 +528,10 @@ impl Index {
         match plan {
             Plan::Any => None,
             Plan::Lit(s) => self.eval_literal(s),
-            Plan::And(parts) => parts.iter().filter_map(|p| self.resolve(p)).reduce(|a, b| intersect(&a, &b)),
+            Plan::And(parts) => parts
+                .iter()
+                .filter_map(|p| self.resolve(p))
+                .reduce(|a, b| intersect(&a, &b)),
             Plan::Or(parts) => {
                 let sets: Option<Vec<Vec<u32>>> = parts.iter().map(|p| self.resolve(p)).collect();
                 sets.map(|s| {
@@ -489,8 +561,15 @@ impl Index {
     /// True when the index proves this file cannot match: it is unchanged since
     /// the build and is either noise or outside the candidate set.
     pub fn can_skip(&self, abs: &Path, meta: &fs::Metadata, allowed: Option<&[bool]>) -> bool {
-        let Some(rel) = abs.strip_prefix(&self.root).ok().and_then(|p| p.to_str()) else { return false };
-        let Ok(id) = self.files.binary_search_by(|e| e.rel.as_str().cmp(rel)) else { return false };
+        let Some(rel) = abs.strip_prefix(&self.root).ok().map(rel_string) else {
+            return false;
+        };
+        let Ok(id) = self
+            .files
+            .binary_search_by(|e| e.rel.as_str().cmp(rel.as_str()))
+        else {
+            return false;
+        };
         let e = &self.files[id];
         if !self.unchanged(e, meta.len(), mtime_ns(meta)) {
             return false;
@@ -527,7 +606,6 @@ fn intersect(a: &[u32], b: &[u32]) -> Vec<u32> {
     }
     out
 }
-
 
 #[cfg(test)]
 mod tests {

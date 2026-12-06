@@ -1,17 +1,21 @@
 //! Background process that keeps the index in memory and answers candidate
-//! queries over a unix socket. A file watcher marks changed files dirty, and
-//! dirty files are always handed to the client for a direct scan, so answers
-//! stay correct without rebuilding on every edit.
+//! queries over a loopback TCP port. A file watcher marks changed files dirty,
+//! and dirty files are always handed to the client for a direct scan, so
+//! answers stay correct without rebuilding on every edit.
+//!
+//! The port and a random token live in ROOT/.scant/daemon (owner only on Unix).
+//! Requests without the token are dropped, so other local users cannot query it.
 
 use crate::index::{self, Index};
 use crate::noise;
 use crate::plan;
 use notify::{EventKind, RecursiveMode, Watcher};
+use std::collections::hash_map::RandomState;
 use std::collections::HashSet;
 use std::fs;
+use std::hash::{BuildHasher, Hasher};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
-use std::os::unix::process::CommandExt;
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -43,32 +47,64 @@ pub struct Candidates {
     pub rels: Vec<String>,
 }
 
+struct Endpoint {
+    addr: SocketAddr,
+    token: String,
+}
+
+fn read_endpoint(root: &Path) -> Option<Endpoint> {
+    let text = fs::read_to_string(index::daemon_path(root)).ok()?;
+    let mut lines = text.lines();
+    let port: u16 = lines.next()?.trim().parse().ok()?;
+    let token = lines.next()?.trim().to_string();
+    Some(Endpoint {
+        addr: SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
+        token,
+    })
+}
+
+fn connect(root: &Path) -> Option<(TcpStream, String)> {
+    let ep = read_endpoint(root)?;
+    let stream = TcpStream::connect_timeout(&ep.addr, IO_TIMEOUT).ok()?;
+    stream.set_read_timeout(Some(IO_TIMEOUT)).ok()?;
+    stream.set_write_timeout(Some(IO_TIMEOUT)).ok()?;
+    Some((stream, ep.token))
+}
+
+fn new_token() -> String {
+    let make = || RandomState::new().build_hasher().finish();
+    format!("{:016x}{:016x}", make(), make())
+}
+
 /// Ask a running daemon for candidate files. None means: search the normal way.
 pub fn candidates(roots: &[PathBuf], regex: &str, case_insensitive: bool) -> Option<Candidates> {
     if regex.contains('\n') {
         return None;
     }
     let first = std::path::absolute(roots.first()?).ok()?;
-    let root = first.ancestors().find(|d| index::socket_path(d).exists())?.to_path_buf();
-    let all_inside = roots.iter().all(|r| std::path::absolute(r).is_ok_and(|a| a.starts_with(&root)));
+    let root = first
+        .ancestors()
+        .find(|d| index::daemon_path(d).exists())?
+        .to_path_buf();
+    let all_inside = roots
+        .iter()
+        .all(|r| std::path::absolute(r).is_ok_and(|a| a.starts_with(&root)));
     if !all_inside {
         return None;
     }
-    let mut stream = connect(&root)?;
-    writeln!(stream, "Q\t{}\t{}", u8::from(case_insensitive), regex).ok()?;
+    let (mut stream, token) = connect(&root)?;
+    writeln!(
+        stream,
+        "Q\t{token}\t{}\t{regex}",
+        u8::from(case_insensitive)
+    )
+    .ok()?;
     let mut reader = BufReader::new(stream);
     let mut head = String::new();
     reader.read_line(&mut head).ok()?;
     let count: usize = head.trim().strip_prefix("L ")?.parse().ok()?;
     let rels: Vec<String> = reader.lines().take(count).collect::<Result<_, _>>().ok()?;
     (rels.len() == count).then_some(Candidates { root, rels })
-}
-
-fn connect(root: &Path) -> Option<UnixStream> {
-    let stream = UnixStream::connect(index::socket_path(root)).ok()?;
-    stream.set_read_timeout(Some(IO_TIMEOUT)).ok()?;
-    stream.set_write_timeout(Some(IO_TIMEOUT)).ok()?;
-    Some(stream)
 }
 
 /// Start the daemon for root (building the index first if needed).
@@ -81,37 +117,67 @@ pub fn start(root: &Path) -> Result<String, String> {
         index::build(&root)?;
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    Command::new(exe)
-        .arg(format!("--serve={}", root.display()))
+    let mut cmd = Command::new(exe);
+    cmd.arg(format!("--serve={}", root.display()))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .map_err(|e| e.to_string())?;
+        .stderr(Stdio::null());
+    detach(&mut cmd);
+    cmd.spawn().map_err(|e| e.to_string())?;
     for _ in 0..50 {
         std::thread::sleep(Duration::from_millis(100));
         if connect(&root).is_some() {
             return Ok(format!("daemon started for {}", root.display()));
         }
     }
-    Err("daemon did not come up (index missing or inotify limit?)".into())
+    Err("daemon did not come up (index missing or watcher limit?)".into())
 }
+
+#[cfg(unix)]
+fn detach(cmd: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    cmd.process_group(0);
+}
+
+#[cfg(windows)]
+fn detach(cmd: &mut Command) {
+    use std::os::windows::process::CommandExt;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    cmd.creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW);
+}
+
+#[cfg(not(any(unix, windows)))]
+fn detach(_cmd: &mut Command) {}
 
 pub fn stop(root: &Path) -> Result<String, String> {
     let root = std::path::absolute(root).map_err(|e| e.to_string())?;
-    let mut stream = connect(&root).ok_or("no daemon running")?;
-    writeln!(stream, "STOP").map_err(|e| e.to_string())?;
+    let (mut stream, token) = connect(&root).ok_or("no daemon running")?;
+    writeln!(stream, "STOP\t{token}").map_err(|e| e.to_string())?;
     Ok("daemon stopped".into())
+}
+
+fn write_endpoint(root: &Path, port: u16, token: &str) -> Result<(), String> {
+    let path = index::daemon_path(root);
+    let _ = fs::remove_file(&path);
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(&path).map_err(|e| e.to_string())?;
+    write!(file, "{port}\n{token}\n").map_err(|e| e.to_string())
 }
 
 /// Run the daemon in this process. Blocks until idle exit or STOP.
 pub fn serve(root: &Path) -> Result<(), String> {
     let root = std::path::absolute(root).map_err(|e| e.to_string())?;
     let index = Index::load_root(&root).ok_or("no index, run --build-index first")?;
-    let sock = index::socket_path(&root);
-    let _ = fs::remove_file(&sock);
-    let listener = UnixListener::bind(&sock).map_err(|e| e.to_string())?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let token = Arc::new(new_token());
     // Edits made while no daemon ran are not in any event stream, so seed them now.
     let dirty: HashSet<String> = index.stale_paths().into_iter().collect();
     let state: Shared = Arc::new(Mutex::new(State {
@@ -122,33 +188,47 @@ pub fn serve(root: &Path) -> Result<(), String> {
         last_used: Instant::now(),
     }));
     let _watcher = watch(&root, &state)?;
-    let upkeep_state = Arc::clone(&state);
-    let upkeep_root = root.clone();
+    write_endpoint(&root, port, &token)?;
+    let (upkeep_state, upkeep_root) = (Arc::clone(&state), root.clone());
     std::thread::spawn(move || upkeep(&upkeep_state, &upkeep_root));
     for conn in listener.incoming().flatten() {
-        let state = Arc::clone(&state);
-        let root = root.clone();
-        std::thread::spawn(move || handle(conn, &state, &root));
+        let (state, root, token) = (Arc::clone(&state), root.clone(), Arc::clone(&token));
+        std::thread::spawn(move || handle(conn, &state, &root, &token));
     }
     Ok(())
 }
 
-fn handle(stream: UnixStream, state: &Shared, root: &Path) {
+fn handle(stream: TcpStream, state: &Shared, root: &Path, token: &str) {
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let mut line = String::new();
     let Ok(half) = stream.try_clone() else { return };
-    if BufReader::new(half.take(1 << 16)).read_line(&mut line).is_err() {
+    if BufReader::new(half.take(1 << 16))
+        .read_line(&mut line)
+        .is_err()
+    {
         return;
     }
     let mut stream = stream;
-    if line.trim() == "STOP" {
-        let _ = fs::remove_file(index::socket_path(root));
-        std::process::exit(0);
+    let mut parts = line.trim_end_matches(['\n', '\r']).splitn(4, '\t');
+    let (Some(verb), Some(given)) = (parts.next(), parts.next()) else {
+        return;
+    };
+    if given != token {
+        return;
     }
-    let mut parts = line.trim_end_matches('\n').splitn(3, '\t');
-    let (Some("Q"), Some(ci), Some(regex)) = (parts.next(), parts.next(), parts.next()) else { return };
-    let reply = answer(state, regex, ci == "1");
-    let _ = stream.write_all(reply.as_bytes());
+    match verb {
+        "STOP" => {
+            let _ = fs::remove_file(index::daemon_path(root));
+            std::process::exit(0);
+        }
+        "Q" => {
+            let (Some(ci), Some(regex)) = (parts.next(), parts.next()) else {
+                return;
+            };
+            let _ = stream.write_all(answer(state, regex, ci == "1").as_bytes());
+        }
+        _ => {}
+    }
 }
 
 fn answer(state: &Shared, regex: &str, ci: bool) -> String {
@@ -158,8 +238,13 @@ fn answer(state: &Shared, regex: &str, ci: bool) -> String {
     if st.invalid {
         return "*\n".into();
     }
-    let Some(base) = st.index.candidate_rels(&plan) else { return "*\n".into() };
-    let mut rels: Vec<&str> = base.into_iter().filter(|r| !st.dirty.contains(*r)).collect();
+    let Some(base) = st.index.candidate_rels(&plan) else {
+        return "*\n".into();
+    };
+    let mut rels: Vec<&str> = base
+        .into_iter()
+        .filter(|r| !st.dirty.contains(*r))
+        .collect();
     rels.extend(st.dirty.iter().map(String::as_str));
     let mut out = format!("L {}\n", rels.len());
     rels.iter().for_each(|r| {
@@ -179,7 +264,9 @@ fn watch(root: &Path, state: &Shared) -> Result<notify::RecommendedWatcher, Stri
         config,
     )
     .map_err(|e| e.to_string())?;
-    watcher.watch(root, RecursiveMode::Recursive).map_err(|e| e.to_string())?;
+    watcher
+        .watch(root, RecursiveMode::Recursive)
+        .map_err(|e| e.to_string())?;
     Ok(watcher)
 }
 
@@ -204,7 +291,9 @@ fn note(st: &mut State, rel: String) {
 }
 
 fn mark(st: &mut State, root: &Path, path: &Path) {
-    let Ok(rel) = path.strip_prefix(root) else { return };
+    let Ok(rel) = path.strip_prefix(root) else {
+        return;
+    };
     let noisy = rel.components().any(|c| {
         let name = c.as_os_str().to_string_lossy();
         name.starts_with('.') || noise::is_skip_dir(&name)
@@ -217,7 +306,7 @@ fn mark(st: &mut State, root: &Path, path: &Path) {
         for entry in ignore::WalkBuilder::new(path).build().flatten() {
             if entry.file_type().is_some_and(|t| t.is_file()) {
                 if let Ok(r) = entry.path().strip_prefix(root) {
-                    note(st, r.to_string_lossy().into_owned());
+                    note(st, index::rel_string(r));
                     added += 1;
                 }
             }
@@ -227,11 +316,11 @@ fn mark(st: &mut State, root: &Path, path: &Path) {
             }
         }
     } else {
-        note(st, rel.to_string_lossy().into_owned());
+        note(st, index::rel_string(rel));
     }
 }
 
-/// Idle exit and rebuilds. Dirty files seen before a rebuild are cleared after it.
+/// Idle exit and rebuilds.
 fn upkeep(state: &Shared, root: &Path) {
     loop {
         std::thread::sleep(Duration::from_secs(2));
@@ -244,7 +333,7 @@ fn upkeep(state: &Shared, root: &Path) {
             (st.last_used.elapsed() > IDLE_EXIT, needs)
         };
         if idle {
-            let _ = fs::remove_file(index::socket_path(root));
+            let _ = fs::remove_file(index::daemon_path(root));
             std::process::exit(0);
         }
         if needs_rebuild {
@@ -256,7 +345,10 @@ fn upkeep(state: &Shared, root: &Path) {
 /// Build a fresh index, then swap it in. Files changed during the build stay dirty.
 fn rebuild(state: &Shared, root: &Path) {
     let fresh = index::build(root).ok().and_then(|_| Index::load_root(root));
-    let stale: HashSet<String> = fresh.as_ref().map(|f| f.stale_paths().into_iter().collect()).unwrap_or_default();
+    let stale: HashSet<String> = fresh
+        .as_ref()
+        .map(|f| f.stale_paths().into_iter().collect())
+        .unwrap_or_default();
     let mut st = lock(state);
     let pending = st.pending.take().unwrap_or_default();
     if let Some(index) = fresh {

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>scant, code search for AI agents</title>
+<meta name="description" content="grep for AI agents. Capped, ranked output and a few millisecond searches on huge trees. One static binary for Linux, macOS and Windows.">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<meta property="og:title" content="scant, code search for AI agents">
+<meta property="og:description" content="Up to 2000 times fewer tokens than ripgrep on broad queries, a few milliseconds on a 2.8 GB tree.">
+<style>
+:root{--bg:#fff;--fg:#0a0a0a;--mut:#6b7280;--line:#e5e7eb;--card:#fafafa;--acc:#ea580c;--code:#f4f4f5;--radius:10px}
+@media (prefers-color-scheme:dark){:root{--bg:#09090b;--fg:#fafafa;--mut:#a1a1aa;--line:#27272a;--card:#111113;--code:#18181b}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.wrap{max-width:1040px;margin:0 auto;padding:0 24px}
+header{display:flex;align-items:center;justify-content:space-between;height:64px;border-bottom:1px solid var(--line)}
+.brand{margin-right:16px;display:flex;align-items:center;gap:10px;font-weight:650;text-decoration:none;letter-spacing:-.01em}
+.brand img{width:26px;height:26px;border-radius:7px}
+nav{display:flex;gap:22px;font-size:14px;color:var(--mut)}
+nav a{text-decoration:none}nav a:hover{color:var(--fg)}
+.hero{padding:88px 0 56px;text-align:center}
+.pill{display:inline-block;font-size:13px;color:var(--mut);border:1px solid var(--line);border-radius:999px;padding:4px 12px;margin-bottom:22px}
+h1{font-size:clamp(36px,6vw,60px);line-height:1.05;letter-spacing:-.035em;margin:0 0 18px;font-weight:700}
+.lead{font-size:19px;color:var(--mut);max-width:620px;margin:0 auto 34px}
+.install{max-width:760px;margin:0 auto;text-align:left;border:1px solid var(--line);border-radius:var(--radius);background:var(--card);overflow:hidden}
+.tabs{display:flex;gap:2px;padding:8px 8px 0;border-bottom:1px solid var(--line);overflow-x:auto}
+.tab{appearance:none;border:0;background:none;color:var(--mut);font:inherit;font-size:14px;padding:8px 12px;border-radius:7px 7px 0 0;cursor:pointer;white-space:nowrap}
+.tab[aria-selected=true]{color:var(--fg);box-shadow:inset 0 -2px 0 var(--acc)}
+.tab:focus-visible,.copy:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.cmd{display:flex;align-items:center;gap:12px;padding:16px 16px}
+.cmd code{flex:1;font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-x:auto;white-space:nowrap}
+.copy{appearance:none;border:1px solid var(--line);background:var(--bg);color:var(--fg);font:inherit;font-size:13px;border-radius:7px;padding:6px 12px;cursor:pointer;min-width:64px}
+.copy:hover{border-color:var(--mut)}
+.note{font-size:13px;color:var(--mut);margin:14px 0 0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:var(--radius);margin:48px 0}
+.stat{padding:22px 20px;border-right:1px solid var(--line)}.stat:last-child{border-right:0}
+.stat b{display:block;font-size:30px;letter-spacing:-.03em;line-height:1.1}
+.stat span{font-size:14px;color:var(--mut)}
+section{padding:56px 0;border-top:1px solid var(--line)}
+h2{font-size:28px;letter-spacing:-.025em;margin:0 0 10px}
+.sub{color:var(--mut);margin:0 0 28px;max-width:640px}
+pre{background:var(--code);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px;overflow-x:auto;font:13.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:0}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.card{border:1px solid var(--line);border-radius:var(--radius);padding:20px;background:var(--card)}
+.card h3{margin:0 0 6px;font-size:16px;letter-spacing:-.01em}
+.card p{margin:0;color:var(--mut);font-size:14.5px}
+.charts img{width:100%;height:auto;display:block;margin:0 0 18px;border:1px solid var(--line);border-radius:var(--radius);padding:18px;background:var(--card)}
+table{width:100%;border-collapse:collapse;font-size:14.5px;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+th,td{padding:12px 14px;text-align:left;border-bottom:1px solid var(--line)}
+th{font-weight:600;background:var(--card)}tr:last-child td{border-bottom:0}
+td.y{color:var(--acc);font-weight:600}
+details{border-bottom:1px solid var(--line);padding:14px 0}
+summary{cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between}
+summary::after{content:"+";color:var(--mut)}details[open] summary::after{content:"-"}
+details p{color:var(--mut);margin:10px 0 0}
+footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--mut);font-size:14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
+@media (max-width:760px){.stats{grid-template-columns:1fr 1fr}.stat:nth-child(2){border-right:0}.stat:nth-child(-n+2){border-bottom:1px solid var(--line)}.grid{grid-template-columns:1fr}nav{gap:14px}nav a:nth-child(2),nav a:nth-child(3){display:none}.hero{padding-top:56px}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <a class="brand" href="#top"><img src="assets/logo.svg" alt="">scant</a>
+  <nav><a href="https://github.com/sheduxdevworks/scant/tree/master/docs">Docs</a><a href="#benchmarks">Benchmarks</a><a href="#compare">Compare</a><a href="https://github.com/sheduxdevworks/scant">GitHub</a></nav>
+</header>
+
+<main id="top">
+<div class="hero">
+  <span class="pill">Version 0.1, MIT licensed</span>
+  <h1>Search that fits in a context window.</h1>
+  <p class="lead">scant is grep for AI agents. It prints a small, ranked answer instead of every match, and answers in milliseconds on trees with hundreds of thousands of files.</p>
+
+  <div class="install" role="group" aria-label="Install">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-tab="unix">macOS and Linux</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="win">Windows</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="cargo">Cargo</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="docker">Docker</button>
+    </div>
+    <div class="cmd"><code id="cmd">curl -fsSL https://sheduxdevworks.github.io/scant/install.sh | sh</code><button class="copy" id="copy">Copy</button></div>
+  </div>
+  <p class="note" id="note">Static binary, SHA256 verified. Then run <code>scant --install-skill</code> to teach your agent.</p>
+</div>
+
+<div class="stats">
+  <div class="stat"><b>2000x</b><span>fewer output tokens on the broadest query tested</span></div>
+  <div class="stat"><b>5 ms</b><span>typical search on a 2.8 GB tree</span></div>
+  <div class="stat"><b>3%</b><span>index size, no content stored</span></div>
+  <div class="stat"><b>1</b><span>command to install, any OS</span></div>
+</div>
+
+<section id="demo">
+  <h2>What an agent sees</h2>
+  <p class="sub">One header per file, trimmed lines, a footer that says what was cut. Real output from the Rust standard library source.</p>
+<pre>$ scant "unsafe impl Send" .
+vendor/wasip3-0.7.0+wasi-0.3.0/src/imports.rs
+775:unsafe impl Send for ParamsLower {}
+850:unsafe impl Send for ParamsLower {}
+1766:unsafe impl Send for ParamsLower {}
+1956:unsafe impl Send for ParamsLower {}
+2130:unsafe impl Send for ParamsLower {}
+  +22 more</pre>
+</section>
+
+<section id="benchmarks">
+  <h2>Benchmarks</h2>
+  <p class="sub">The cargo registry, 155k files, 2.8 GB. Median of 5 warm runs. Without the index scant ties with ripgrep, because it uses the same engine. The gain comes from the index, the daemon and the output rules. <a href="https://github.com/sheduxdevworks/scant/blob/master/docs/benchmarks.md">All tables and the method</a>.</p>
+  <div class="charts">
+    <img src="assets/bench-cargo-registry-time.svg" alt="Search time on the cargo registry, scant with daemon is the fastest" loading="lazy">
+    <img src="assets/bench-cargo-registry-tokens.svg" alt="Output tokens on the cargo registry, scant prints far fewer" loading="lazy">
+  </div>
+</section>
+
+<section id="why">
+  <h2>Why scant</h2>
+  <p class="sub">Built for a reader with a limited context window.</p>
+  <div class="grid">
+    <div class="card"><h3>Output with a budget</h3><p>About 1200 tokens by default, grouped by file, lines trimmed around the match. A footer tells the agent what to do next.</p></div>
+    <div class="card"><h3>Definitions first</h3><p>Functions, classes and structs rank above call sites, so a cut drops the least useful lines.</p></div>
+    <div class="card"><h3>An index that cannot lie</h3><p>New, changed and unreadable files are always searched directly. Edits made while the daemon was off are caught at start.</p></div>
+    <div class="card"><h3>Small</h3><p>The index stores trigrams only. 3 to 5 percent of source size, measured on three different trees.</p></div>
+    <div class="card"><h3>Agent skill inside</h3><p>scant --install-skill writes it. No repository to clone, no Cargo needed.</p></div>
+    <div class="card"><h3>Everywhere</h3><p>Static binaries for Linux, macOS, Windows 10, 11 and Server. CI runs the full smoke test on each.</p></div>
+  </div>
+</section>
+
+<section id="compare">
+  <h2>scant and ripgrep</h2>
+  <p class="sub">ripgrep is excellent and scant builds on its crates. Each has its place.</p>
+  <table>
+    <thead><tr><th></th><th>ripgrep</th><th>scant</th></tr></thead>
+    <tbody>
+      <tr><td>Speed, no index</td><td>265 ms</td><td>255 ms</td></tr>
+      <tr><td>Speed, index and daemon</td><td>no index mode</td><td class="y">3 to 51 ms</td></tr>
+      <tr><td>Output on a broad query</td><td>1,312,505 tokens</td><td class="y">638 tokens</td></tr>
+      <tr><td>Agent skill included</td><td>no</td><td class="y">yes</td></tr>
+      <tr><td>PCRE2, multiline, replace, context lines</td><td class="y">yes</td><td>not yet</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Measured on the 2.8 GB tree above. <a href="https://github.com/sheduxdevworks/scant/blob/master/docs/comparison.md">Full comparison</a>, including indexed tools that were not benchmarked.</p>
+</section>
+
+<section id="faq">
+  <h2>Questions</h2>
+  <details><summary>Can the index miss a match?</summary><p>It is built not to. The index only rules a file out when the file is unchanged since the build. Anything new, changed, very recent or unreadable is searched directly.</p></details>
+  <details><summary>Does it work on Windows Server?</summary><p>Yes. The installer works in Windows PowerShell 5.1 without administrator rights, and CI tests Windows Server 2022 and 2025.</p></details>
+  <details><summary>Does it send data anywhere?</summary><p>No. The daemon listens on 127.0.0.1 only and needs a random token stored in a file only you can read.</p></details>
+  <details><summary>Why does output stop at 40 matches?</summary><p>A context window is limited. Narrow the query, or use -c and -l for exact counts and file lists. --all removes every cap.</p></details>
+</section>
+</main>
+
+<footer>
+  <span>MIT licensed. Made by <a href="https://github.com/sheduxdevworks">sheduxdev works</a>.</span>
+  <span><a href="https://github.com/sheduxdevworks/scant">GitHub</a> · <a href="https://github.com/sheduxdevworks/scant/releases">Releases</a> · <a href="https://github.com/sheduxdevworks/scant/issues">Issues</a></span>
+</footer>
+</div>
+
+<script>
+(function(){
+  var cmds={
+    unix:["curl -fsSL https://sheduxdevworks.github.io/scant/install.sh | sh","Static binary, SHA256 verified. Then run scant --install-skill to teach your agent."],
+    win:["irm https://sheduxdevworks.github.io/scant/install.ps1 | iex","Run in PowerShell. Works on Windows 10, 11 and Server, no administrator rights needed."],
+    cargo:["cargo binstall scant","Prebuilt binary through cargo-binstall. Use cargo install scant to compile from source."],
+    docker:["docker run --rm -v \"$PWD\":/work ghcr.io/sheduxdevworks/scant \"pattern\" .","Static image on scratch, linux/amd64 and linux/arm64."]
+  };
+  var cmd=document.getElementById("cmd"),note=document.getElementById("note"),copy=document.getElementById("copy");
+  document.querySelectorAll(".tab").forEach(function(t){
+    t.addEventListener("click",function(){
+      document.querySelectorAll(".tab").forEach(function(x){x.setAttribute("aria-selected","false")});
+      t.setAttribute("aria-selected","true");
+      var c=cmds[t.dataset.tab];cmd.textContent=c[0];note.textContent=c[1];
+    });
+  });
+  copy.addEventListener("click",function(){
+    var done=function(){copy.textContent="Copied";setTimeout(function(){copy.textContent="Copy"},1400)};
+    if(navigator.clipboard){navigator.clipboard.writeText(cmd.textContent).then(done,function(){})}
+  });
+})();
+</script>
+</body>
+</html>

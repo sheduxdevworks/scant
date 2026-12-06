@@ -1,0 +1,71 @@
+# Usage
+
+```text
+scant [OPTIONS] PATTERN [PATH]...
+```
+
+The pattern is a regex. Case is smart by default. A lowercase pattern ignores case, a pattern with an uppercase letter does not. Paths default to the current folder.
+
+## Search options
+
+| Flag | Meaning |
+|---|---|
+| `-F`, `--fixed` | Treat the pattern as a literal string |
+| `-i`, `--ignore-case` | Always ignore case |
+| `-s`, `--case-sensitive` | Always match case |
+| `-w`, `--word` | Whole words only |
+| `-g`, `--glob GLOB` | Include a glob. Prefix with `!` to exclude. Repeatable |
+| `-t`, `--type TYPE` | Only a file type such as `rust`, `js`, `py` |
+| `--hidden` | Search hidden files |
+| `--no-ignore` | Ignore `.gitignore` and the built in skip lists |
+
+## Output options
+
+| Flag | Meaning | Default |
+|---|---|---|
+| `-n`, `--max N` | Matches printed in total | 40 |
+| `-m`, `--per-file N` | Matches printed per file | 5 |
+| `-W`, `--width N` | Characters per printed line | 140 |
+| `-b`, `--budget N` | Output budget in tokens (4 characters each) | 1200 |
+| `-c`, `--count` | Only match counts per file. Exact | off |
+| `-l`, `--files` | Only matching file names. Exact | off |
+| `--all` | Remove every cap, line cut and file skip. Exact | off |
+
+## Reading the output
+
+```text
+src/search.rs
+105:let mut wb = WalkBuilder::new(&q.roots[0]);
+  +3 more
+skipped: 8 large, 9 generated
+```
+
+* A file header, then `line:text` rows.
+* `+N more` means that file had N more hits than the per file cap.
+* `+N matches in M more files` means the total cap or token budget ran out.
+* `partial:` means scanning stopped early because the output was already full. Counts are lower bounds.
+* `skipped:` counts files ignored as noise, grouped by reason.
+* `hint:` appears on trees over 20,000 files that have no index.
+
+## Defaults that skip files
+
+Hidden files, `.gitignore` matches, `node_modules`, `target`, `dist`, `build`, `.next`, `__pycache__`, `.venv`, files over 1 MB, binaries, minified files, `*.lock`, `*.min.js`, `*.min.css`, `*.map`, `package-lock.json`, `pnpm-lock.yaml`, `go.sum`. Use `--no-ignore` or `--all` to search them.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | At least one match |
+| 1 | No match |
+| 2 | Error |
+
+## Other commands
+
+| Flag | Meaning |
+|---|---|
+| `--build-index[=ROOT]` | Build the index for ROOT, default current folder |
+| `--daemon[=ROOT]` | Start the background process, builds the index if missing |
+| `--daemon-stop[=ROOT]` | Stop it |
+| `--no-index` | Ignore any index and daemon for this search |
+| `--install-skill[=DIR]` | Write the agent skill to DIR/scant/SKILL.md, default `~/.claude/skills` |
+| `--print-skill` | Print the agent skill |
