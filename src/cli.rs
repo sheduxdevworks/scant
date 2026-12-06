@@ -1,0 +1,110 @@
+use crate::search::{Limits, Query};
+use clap::Parser;
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(name = "scant", version, about = "Token-lean code search")]
+pub struct Args {
+    /// Regex (or literal with -F). Smart case unless -i or -s is given.
+    pub pattern: String,
+    /// Files or directories to search.
+    #[arg(default_value = ".")]
+    pub paths: Vec<PathBuf>,
+    /// Treat the pattern as a literal string.
+    #[arg(short = 'F', long)]
+    pub fixed: bool,
+    /// Case insensitive.
+    #[arg(short = 'i', long)]
+    pub ignore_case: bool,
+    /// Case sensitive.
+    #[arg(short = 's', long)]
+    pub case_sensitive: bool,
+    /// Match whole words only.
+    #[arg(short = 'w', long)]
+    pub word: bool,
+    /// Glob filter, repeatable. Prefix with ! to exclude.
+    #[arg(short = 'g', long = "glob")]
+    pub globs: Vec<String>,
+    /// File type filter, repeatable (rust, js, py, ...).
+    #[arg(short = 't', long = "type")]
+    pub types: Vec<String>,
+    /// Max matches printed in total.
+    #[arg(short = 'n', long, default_value_t = 40)]
+    pub max: usize,
+    /// Max matches printed per file.
+    #[arg(short = 'm', long, default_value_t = 5)]
+    pub per_file: usize,
+    /// Max characters per printed line.
+    #[arg(short = 'W', long, default_value_t = 140)]
+    pub width: usize,
+    /// Print only match counts per file.
+    #[arg(short = 'c', long)]
+    pub count: bool,
+    /// Print only matching file paths.
+    #[arg(short = 'l', long)]
+    pub files: bool,
+    /// Search hidden files.
+    #[arg(long)]
+    pub hidden: bool,
+    /// Ignore .gitignore rules and built-in skip lists.
+    #[arg(long)]
+    pub no_ignore: bool,
+    /// Remove every cap: no match limit, no line cut, no file skipping.
+    #[arg(long)]
+    pub all: bool,
+}
+
+pub enum Output {
+    Hits { max: usize },
+    Count,
+    Files,
+}
+
+impl Args {
+    pub fn query(&self) -> Query {
+        let mut regex = if self.fixed { regex::escape(&self.pattern) } else { self.pattern.clone() };
+        if self.word {
+            regex = format!(r"\b(?:{regex})\b");
+        }
+        let smart = !self.case_sensitive && !self.pattern.chars().any(char::is_uppercase);
+        Query {
+            regex,
+            case_insensitive: self.ignore_case || smart,
+            roots: self.paths.clone(),
+            globs: self.globs.clone(),
+            types: self.types.clone(),
+            hidden: self.hidden,
+            use_ignore: !self.no_ignore && !self.all,
+            limits: self.limits(),
+        }
+    }
+
+    pub fn output(&self) -> Output {
+        if self.files {
+            Output::Files
+        } else if self.count {
+            Output::Count
+        } else {
+            Output::Hits { max: self.limits().max }
+        }
+    }
+
+    fn limits(&self) -> Limits {
+        if self.all {
+            return Limits {
+                max: usize::MAX,
+                per_file: usize::MAX,
+                width: usize::MAX,
+                max_bytes: u64::MAX,
+                skip_noise: false,
+            };
+        }
+        Limits {
+            max: self.max,
+            per_file: self.per_file,
+            width: self.width,
+            max_bytes: 1 << 20,
+            skip_noise: !self.no_ignore,
+        }
+    }
+}

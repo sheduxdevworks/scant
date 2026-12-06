@@ -1,0 +1,17 @@
+[package]
+name = "scant"
+version = "0.1.0"
+edition = "2021"
+description = "Token-lean code search. Capped, grouped, truncated output by default."
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+ignore = "0.4"
+memchr = "2"
+regex = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
