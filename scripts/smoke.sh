@@ -68,5 +68,11 @@ step "a reader that stops early is not a crash"
 "$BIN" item . | head -1 >/dev/null
 step "skill install"
 "$BIN" --install-skill=skills | grep -q installed
+echo "== hook"
+"$BIN" --install-hook=hook/settings.json | grep -q installed
+grep -q -- "--hook" hook/settings.json
+echo '{"tool_name":"Bash","cwd":".","tool_input":{"command":"grep -rn needle ."}}' | "$BIN" --hook | grep -q '"deny"'
+if echo '{"tool_name":"Bash","cwd":".","tool_input":{"command":"ls | grep needle"}}' | "$BIN" --hook | grep -q deny; then echo "piped grep denied"; exit 1; fi
+"$BIN" --uninstall-hook=hook/settings.json | grep -q removed
 test -f skills/scant/SKILL.md
 echo "smoke ok"

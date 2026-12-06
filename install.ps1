@@ -4,6 +4,7 @@
 #   SCANT_VERSION      version without the v, default is the latest release
 #   SCANT_INSTALL_DIR  where to put scant.exe, default %LOCALAPPDATA%\Programs\scant
 #   SCANT_SKILL=1      also install the agent skill for Claude Code
+#   SCANT_HOOK=1       also install the Claude Code hook (grep and rg go to scant)
 $ErrorActionPreference = 'Stop'
 # Windows PowerShell 5.1 (the default on Server 2016 to 2022) needs TLS 1.2 forced on.
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -58,6 +59,10 @@ if (($userPath -split ';') -notcontains $Dest) {
 if ($env:SCANT_SKILL -eq '1') {
     Step 'skill' 'installing agent skill'
     & (Join-Path $Dest 'scant.exe') --install-skill
+}
+if ($env:SCANT_HOOK -eq '1') {
+    Step 'hook' 'installing Claude Code hook'
+    & (Join-Path $Dest 'scant.exe') --install-hook
 }
 Write-Host ('installed ' + (& (Join-Path $Dest 'scant.exe') --version)) -ForegroundColor Green
 Write-Host 'next: scant --help        agent skill: scant --install-skill' -ForegroundColor DarkGray

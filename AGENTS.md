@@ -25,12 +25,11 @@ All of these must pass before a change is done. CI runs them on Linux, macOS and
 * `src/index/daemon.rs` in-memory daemon, loopback TCP with token, file watcher
 * `src/cache/` automatic per file trigram filters in the user cache folder
 * `src/graph/` tree-sitter definitions and calls, structure commands, graph output
-* `src/mcp.rs` MCP server over stdin and stdout
-* `src/skill.rs` the embedded agent skill (`skill/scant/SKILL.md`)
+* `src/agent/` the embedded skill, the MCP server and the Claude Code hook that turns grep and rg searches into scant commands
 
 ## Scope
 
-scant is feature complete at 0.2.0. The feature set is search with capped output, the index and daemon, the automatic cache, the code structure commands and the MCP server. Do not add flags, commands, languages or integrations. Work that is welcome is bug fixes, code quality (simpler code, deslop-please clean, tests) and making it faster or lighter.
+scant is feature complete at 0.2.0. The feature set is search with capped output, the index and daemon, the automatic cache, the code structure commands, the MCP server and the Claude Code hook. Do not add flags, commands, languages or integrations. Work that is welcome is bug fixes, code quality (simpler code, deslop-please clean, tests) and making it faster or lighter.
 
 ## Rules that must not break
 1. The index path never causes a false negative. New, changed, unreadable and very recent files are always scanned directly.

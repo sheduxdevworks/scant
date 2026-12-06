@@ -5,6 +5,7 @@
 #   SCANT_VERSION      version without the v, default is the latest release
 #   SCANT_INSTALL_DIR  where to put the binary, default ~/.local/bin
 #   SCANT_SKILL=1      also install the agent skill for Claude Code
+#   SCANT_HOOK=1       also install the Claude Code hook (grep and rg go to scant)
 set -eu
 
 REPO="sheduxdevworks/scant"
@@ -61,6 +62,10 @@ chmod 755 "$DEST/scant"
 if [ "${SCANT_SKILL:-0}" = "1" ]; then
   step "skill   " "installing agent skill"
   "$DEST/scant" --install-skill
+fi
+if [ "${SCANT_HOOK:-0}" = "1" ]; then
+  step "hook    " "installing Claude Code hook"
+  "$DEST/scant" --install-hook
 fi
 
 say "$G""installed""$N" "$("$DEST/scant" --version)"

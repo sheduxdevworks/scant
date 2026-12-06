@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-pub const SKILL: &str = include_str!("../skill/scant/SKILL.md");
+pub const SKILL: &str = include_str!("../../skill/scant/SKILL.md");
 
 fn default_dir() -> Result<PathBuf, String> {
     let home = std::env::var_os("HOME")

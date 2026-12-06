@@ -15,6 +15,7 @@ Variables you can set before the command.
 | `SCANT_VERSION` | Version without the leading v | latest |
 | `SCANT_INSTALL_DIR` | Target folder | `~/.local/bin` |
 | `SCANT_SKILL=1` | Also install the agent skill | off |
+| `SCANT_HOOK=1` | Also install the Claude Code hook, see docs/agents.md | off |
 
 ## Windows 10, Windows 11, Windows Server
 
