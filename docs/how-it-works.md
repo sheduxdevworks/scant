@@ -16,6 +16,10 @@ A trigram index maps every three byte sequence to the files that contain it, wit
 
 To stay small it stores no positions and no content. Lists of file numbers are Golomb-Rice coded gaps, and paths are front coded. Trigrams that appear in more than a quarter of all files are dropped because they filter nothing.
 
+## Automatic cache
+
+Without an index, a big tree still gets faster after its first search. A short background process stores one filter per file in the user cache folder. Each filter is a Bloom filter with one hash over the file's lowercased trigrams, sized from 256 to 65,536 bits so it is about half full whatever the file length. Filters of the same size are stored bit sliced, one row per bit position across all files, so a query reads one row per trigram instead of every filter. A search then checks each file's size and modification time and reads only the files whose filter allows the query. Details and limits are in [Automatic cache](cache.md).
+
 ## Daemon
 
 The daemon holds the index in memory, so a search is one local round trip plus reading the candidate files. A file watcher marks changed files, and those are always handed to the client for a direct scan. When many files change, or the watcher loses events, the daemon rebuilds the index in the background.

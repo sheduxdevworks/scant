@@ -72,7 +72,8 @@ Hidden files, `.gitignore` matches, `node_modules`, `target`, `dist`, `build`, `
 | `--build-index[=ROOT]` | Build the index for ROOT, default current folder |
 | `--daemon[=ROOT]` | Start the background process, builds the index if missing |
 | `--daemon-stop[=ROOT]` | Stop it |
-| `--no-index` | Ignore any index and daemon for this search |
+| `--no-index` | Ignore any index, daemon and cache for this search |
+| `--no-cache` | Do not read or write the automatic cache for this search. `SCANT_NO_CACHE=1` turns it off for good. See [Automatic cache](cache.md) |
 | `--install-skill[=DIR]` | Write the agent skill to DIR/scant/SKILL.md, default `~/.claude/skills` |
 | `--print-skill` | Print the agent skill |
 | `--check-update` | Check for a newer release now and print its notes |

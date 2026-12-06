@@ -1,3 +1,4 @@
+mod cache;
 mod cli;
 mod daemon;
 mod index;
@@ -7,6 +8,8 @@ mod plan;
 mod render;
 mod search;
 mod skill;
+mod spawn;
+mod stat;
 mod update;
 mod walk;
 
@@ -31,6 +34,9 @@ fn main() -> ExitCode {
     if let Some(root) = &args.build_index {
         return build_index(root);
     }
+    if let Some(root) = &args.refresh_cache {
+        return exit_with(cache::rebuild(root));
+    }
     if let Some(root) = &args.serve {
         return exit_with(daemon::serve(root).map(|()| String::new()));
     }
@@ -47,7 +53,9 @@ fn main() -> ExitCode {
     }
     match result {
         Ok(report) => {
-            print!("{}", render::render(&report, &args.output()));
+            // A reader that stops early (head, grep -q) is not an error.
+            let out = render::render(&report, &args.output());
+            let _ = std::io::Write::write_all(&mut std::io::stdout().lock(), out.as_bytes());
             if report.total_matches() == 0
                 && !args.multiline
                 && args.pattern.as_deref().is_some_and(|p| p.contains("\\n"))

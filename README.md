@@ -139,12 +139,16 @@ The skill tells the agent one default command, when to turn on the index, and ho
 
 ## Fast on big trees
 
+Nothing to set up. After the first search in a tree with more than 20,000 files, scant builds a small cache of per file trigram filters in your user cache folder, never in the repository. Later searches skip the directory walk and read only files that can match, so a search that finds nothing on a 2.8 GB tree drops from 303 ms to 58 ms. Edits, new files and deletions are always seen. `SCANT_NO_CACHE=1` turns it off. Details in [docs/cache.md](docs/cache.md).
+
+For the fastest searches, keep an index in memory.
+
 ```sh
 scant --build-index=.        # once, writes .scant/ (3 to 5 percent of source size)
 scant --daemon=.             # keeps it in memory, stops itself after 30 idle minutes
 ```
 
-After that, searches skip the directory walk and read only files that can match. Edits and new files are always seen, including edits made while the daemon was not running. Details in [docs/index-and-daemon.md](docs/index-and-daemon.md).
+With the daemon, edits are seen through a file watcher, including edits made while it was not running. Details in [docs/index-and-daemon.md](docs/index-and-daemon.md).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -156,18 +160,19 @@ At a terminal, scant checks for a new release at most once a day, shows the rele
 
 ## Benchmarks
 
-2.8 GB, 155k files (the cargo registry). Median of 5 warm runs. Reproduce with `bench/bench.py`.
+2.8 GB, 150k files (the cargo registry). Median of 7 warm runs. Reproduce with `bench/bench.py`.
 
 <img src="docs/assets/bench-cargo-registry-time.svg" alt="Search time on the cargo registry">
 
-| Query | ripgrep | scant, no index | scant, daemon | ripgrep output | scant output |
+| Query | ripgrep | scant, no setup | scant, daemon | ripgrep output | scant output |
 |---|---|---|---|---|---|
-| `async fn` | 265 ms | 255 ms | **8.6 ms** | 1,312,505 tok | **638 tok** |
-| `tokio::spawn` | 280 ms | 273 ms | **5.1 ms** | 113,241 tok | **647 tok** |
-| `impl Drop for` | 277 ms | 275 ms | **6.1 ms** | 95,929 tok | **627 tok** |
-| no match | 259 ms | 284 ms | **3.4 ms** | 0 | 2 tok |
+| `async fn` | 305 ms | 9.6 ms | 10 ms | 980,610 tok | 601 tok |
+| `tokio::spawn` | 322 ms | 15 ms | 5.9 ms | 82,025 tok | 634 tok |
+| `impl Drop for` | 325 ms | 11 ms | 6.4 ms | 67,345 tok | 526 tok |
+| `RUSTSEC` | 292 ms | 38 ms | 40 ms | 8,024 tok | 1,007 tok |
+| no match | 288 ms | 58 ms | 3.3 ms | 0 | 11 tok |
 
-Without the index scant runs at ripgrep speed, because it uses the same regex and walker crates. The speedup comes from the index and the daemon, the token saving comes from the output rules. Tokens are estimated as bytes / 4. More tables and a 47 MB corpus in [docs/benchmarks.md](docs/benchmarks.md).
+"No setup" is scant with its automatic cache, after the first search. Broad queries are fast even on that first search, because scant stops reading once its output is full. A query with no match has to read every file the first time, and there it ties with ripgrep (296 ms against 288 ms). The token saving comes from the output rules. Tokens are estimated as bytes / 4. More tables and a 47 MB corpus in [docs/benchmarks.md](docs/benchmarks.md).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -195,7 +200,8 @@ See [docs/platforms.md](docs/platforms.md) for what each CI job proves.
 ## Limits
 
 - `-P` uses a Perl-style engine (lookaround, backreferences), not full PCRE2. It only reads UTF-8 files and is slower than the default engine.
-- Patterns without a literal of three or more bytes cannot use the index and search the normal way.
+- Patterns without a literal of three or more bytes cannot use the index or the cache and search the normal way.
+- Without the daemon, a search with no match on a 2.8 GB tree still takes about 58 ms with the cache, because every file is checked for changes. The daemon answers in about 3 ms.
 - With the daemon, scanning stops early once the output is full. The footer says so, and `-c`, `-l` and `--all` stay exact.
 - One daemon per root. Each uses one watcher, and very large trees can hit OS watcher limits. The search then falls back to the normal path.
 - Version 0.x. Flags may still change.

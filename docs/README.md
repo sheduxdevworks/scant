@@ -23,6 +23,6 @@ An agent searches a repository dozens of times per task. Every search result lan
 1. [Install](install.md) with one command.
 2. Run `scant "pattern" .` in a repository.
 3. Run `scant --install-skill` so your agent uses it by default.
-4. On a big tree, follow [Index and daemon](index-and-daemon.md).
+4. On a big tree, nothing to do. The [automatic cache](cache.md) makes later searches faster on its own. For the fastest searches, follow [Index and daemon](index-and-daemon.md).
 
 Numbers are in [Benchmarks](benchmarks.md). If you want to know when ripgrep or something else is the better choice, read [Compared with other tools](comparison.md).

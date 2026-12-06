@@ -1,6 +1,6 @@
 use crate::noise;
 use ignore::{overrides::OverrideBuilder, types::TypesBuilder, WalkBuilder, WalkParallel};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub struct WalkSpec {
     pub roots: Vec<PathBuf>,
@@ -59,6 +59,11 @@ impl PathFilter {
         Ok(PathFilter { overrides, types })
     }
 
+    /// No globs and no types, so every path is allowed.
+    pub fn is_empty(&self) -> bool {
+        self.overrides.is_none() && self.types.is_none()
+    }
+
     pub fn allows(&self, path: &std::path::Path) -> bool {
         self.overrides
             .as_ref()
@@ -70,11 +75,9 @@ impl PathFilter {
     }
 }
 
-pub fn parallel(spec: &WalkSpec) -> Result<WalkParallel, String> {
-    let mut wb = WalkBuilder::new(&spec.roots[0]);
-    for p in &spec.roots[1..] {
-        wb.add(p);
-    }
+/// Walker with the hidden, ignore and skip list rules of a spec, starting at one path.
+fn builder(start: &Path, spec: &WalkSpec) -> WalkBuilder {
+    let mut wb = WalkBuilder::new(start);
     wb.hidden(!spec.hidden)
         .git_ignore(spec.use_ignore)
         .git_global(spec.use_ignore)
@@ -86,6 +89,21 @@ pub fn parallel(spec: &WalkSpec) -> Result<WalkParallel, String> {
                 && e.depth() > 0
                 && noise::is_skip_dir(e.file_name().to_string_lossy().as_ref()))
         });
+    }
+    wb
+}
+
+/// Walker with the standard rules, the ones the index and the cache are built with.
+pub fn standard(start: &Path, max_depth: Option<usize>) -> WalkBuilder {
+    let mut wb = builder(start, &WalkSpec::standard(start.to_path_buf()));
+    wb.max_depth(max_depth);
+    wb
+}
+
+pub fn parallel(spec: &WalkSpec) -> Result<WalkParallel, String> {
+    let mut wb = builder(&spec.roots[0], spec);
+    for p in &spec.roots[1..] {
+        wb.add(p);
     }
     if !spec.globs.is_empty() {
         let mut ob = OverrideBuilder::new(".");

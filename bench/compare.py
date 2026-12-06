@@ -60,6 +60,9 @@ def tools():
     s = which("SCANT", "scant")
     if s:
         t["scant (no index)"] = dict(search=lambda p, rx: [s, "--no-index", p, "."])
+        cache = os.path.join(home, "scant-cache")
+        t["scant (cache)"] = dict(env={"SCANT_CACHE_DIR": cache}, prepare=[[s, "--refresh-cache=."]], files=[cache],
+                                  search=lambda p, rx: [s, p, "."])
         t["scant (daemon)"] = dict(prepare=[[s, "--build-index=."], [s, "--daemon=."]], cleanup=[[s, "--daemon-stop=."]],
                                     dirs=[".scant"], search=lambda p, rx: [s, p, "."])
     g = which("TGREP", "tgrep")

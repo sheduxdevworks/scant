@@ -155,7 +155,7 @@ vendor/wasip3-0.7.0+wasi-0.3.0/src/imports.rs
    - Claude Code: run scant --install-skill.
    - Any other agent: run scant --print-skill and add the output to my rules file (AGENTS.md, CLAUDE.md, .cursorrules or your system prompt).
 3. From now on use scant "pattern" [path] instead of grep or rg. Use -c for counts, -l for file names, -t rust or -g '*.ts' to narrow, -C 3 for context, --json when you need to parse the result. Read the footer, it tells you what was cut.
-4. If my repository has more than 20,000 files, run once in its root: scant --build-index=. &amp;&amp; scant --daemon=.
+4. Nothing else is needed. On a repository with more than 20,000 files scant builds a small cache after the first search. For the fastest searches there, run once in its root scant --build-index=. &amp;&amp; scant --daemon=.
 5. Check it works by running scant "fn main" . or any pattern that exists here, and tell me what you did and what the result was.</pre>
     <button class="copy" id="copy-prompt">Copy</button>
   </div>
@@ -164,7 +164,7 @@ vendor/wasip3-0.7.0+wasi-0.3.0/src/imports.rs
 
 <section id="benchmarks">
   <h2>Benchmarks</h2>
-  <p class="sub">The cargo registry, 155k files, 2.8 GB. Median of 5 warm runs. Without the index scant ties with ripgrep, because it uses the same engine. The gain comes from the index, the daemon and the output rules. <a href="docs/benchmarks.html">All tables and the method</a>.</p>
+  <p class="sub">The cargo registry, 155k files, 2.8 GB. Median of 7 warm runs. Broad queries are fast from the first search, because scant stops reading once its output is full. A query with no match ties with ripgrep the first time and takes 58 ms after that, with no setup. The daemon gets it to 3 ms. <a href="docs/benchmarks.html">All tables and the method</a>.</p>
   <div class="charts">
     <img src="assets/bench-cargo-registry-time.svg" alt="Search time on the cargo registry, scant with daemon is the fastest" loading="lazy">
     <img src="assets/bench-cargo-registry-tokens.svg" alt="Output tokens on the cargo registry, scant prints far fewer" loading="lazy">
@@ -186,21 +186,21 @@ vendor/wasip3-0.7.0+wasi-0.3.0/src/imports.rs
 
 <section id="compare">
   <h2>scant against the others</h2>
-  <p class="sub">Measured on the same 2.8 GB, 155k file tree, one tool at a time. qgrep is the closest rival and a good tool: no daemon, fast builds, 21 to 66 ms. Also measured and slower than all of these on this tree: ag (1.0 s), git grep (0.9 s), sift, platinum searcher, GNU grep (3 s), ack (8 to 9 s), codesearch (4 to 388 ms).</p>
+  <p class="sub">Measured on the same 2.8 GB, 150k file tree, one tool at a time. qgrep is the closest rival and a good tool, with no daemon, fast builds and 23 to 69 ms. Also measured and slower than all of these on this tree are ag (1.0 s), git grep (0.9 s), sift, platinum searcher, GNU grep (3 s), ack (8 to 9 s), codesearch (4 to 388 ms).</p>
   <div class="table-scroll"><table>
-    <thead><tr><th></th><th>scant daemon</th><th>ripgrep</th><th>ugrep</th><th>qgrep</th><th>tgrep</th><th>fast-grep</th></tr></thead>
+    <thead><tr><th></th><th>scant daemon</th><th>scant, no setup</th><th>ripgrep</th><th>ugrep</th><th>qgrep</th><th>tgrep</th><th>fast-grep</th></tr></thead>
     <tbody>
-      <tr><td>Index size</td><td class="y">99 MB (3.4%)</td><td>none</td><td>none</td><td>483 MB (17%)</td><td>1,441 MB (50%)</td><td>6,419 MB (224%)</td></tr>
-      <tr><td>Index build time</td><td>10 s</td><td>none</td><td>none</td><td class="y">4.5 s</td><td>23 s</td><td>137 s</td></tr>
-      <tr><td>Search, common word</td><td class="y">9 ms</td><td>256 ms</td><td>435 ms</td><td>42 ms</td><td>269 ms</td><td>361 ms</td></tr>
-      <tr><td>Search, phrase</td><td class="y">5 ms</td><td>248 ms</td><td>473 ms</td><td>31 ms</td><td>128 ms</td><td>309 ms</td></tr>
-      <tr><td>Search, no match</td><td class="y">3.5 ms</td><td>242 ms</td><td>462 ms</td><td>21 ms</td><td>84 ms</td><td>254 ms</td></tr>
-      <tr><td>Output, broad query</td><td class="y">572 tokens</td><td>980,610</td><td>960,579</td><td>1,651,124</td><td>942,464</td><td>980,564</td></tr>
-      <tr><td>Needs a background process</td><td>yes, optional</td><td>no</td><td>no</td><td class="y">no</td><td>optional</td><td>optional</td></tr>
-      <tr><td>Agent skill in the binary</td><td class="y">yes</td><td>no</td><td>no</td><td>no</td><td>not checked</td><td>integration guides</td></tr>
+      <tr><td>Index size</td><td>99 MB (3.1%)</td><td class="y">57 MB (1.8%)</td><td>none</td><td>none</td><td>483 MB (15%)</td><td>1,441 MB (50%)</td><td>6,419 MB (224%)</td></tr>
+      <tr><td>Index build time</td><td>11 s</td><td class="y">1.2 s, in the background</td><td>none</td><td>none</td><td>4.5 s</td><td>23 s</td><td>137 s</td></tr>
+      <tr><td>Search, common word</td><td>12.6 ms</td><td class="y">9.2 ms</td><td>275 ms</td><td>448 ms</td><td>45 ms</td><td>269 ms</td><td>361 ms</td></tr>
+      <tr><td>Search, phrase</td><td class="y">6.8 ms</td><td>16 ms</td><td>284 ms</td><td>452 ms</td><td>34 ms</td><td>128 ms</td><td>309 ms</td></tr>
+      <tr><td>Search, no match</td><td class="y">4.3 ms</td><td>59 ms</td><td>280 ms</td><td>473 ms</td><td>23 ms</td><td>84 ms</td><td>254 ms</td></tr>
+      <tr><td>Output, broad query</td><td class="y">572 tokens</td><td>590 tokens</td><td>980,610</td><td>960,579</td><td>1,651,124</td><td>942,464</td><td>980,564</td></tr>
+      <tr><td>Needs a background process</td><td>yes, optional</td><td class="y">a short one after the first search, then none</td><td>no</td><td>no</td><td>no</td><td>optional</td><td>optional</td></tr>
+      <tr><td>Agent skill in the binary</td><td class="y">yes</td><td class="y">yes</td><td>no</td><td>no</td><td>no</td><td>not checked</td><td>integration guides</td></tr>
     </tbody>
   </table></div>
-  <p class="note">scant is measured with its daemon running, the others without their resident modes. qgrep stores compressed file contents in its index. zoekt, fastripgrep and hypergrep produced no result within a 6 GB memory limit. <a href="docs/comparison-bench.html">All 17 tools, method and caveats</a>.</p>
+  <p class="note">"scant, no setup" is scant with its automatic cache, from the second search on. "scant daemon" has its daemon running. The other tools ran without their resident modes. qgrep stores compressed file contents in its index. zoekt, fastripgrep and hypergrep produced no result within a 6 GB memory limit. <a href="docs/comparison-bench.html">All 17 tools, method and caveats</a>.</p>
 </section>
 
 <section id="docs">
@@ -210,6 +210,7 @@ vendor/wasip3-0.7.0+wasi-0.3.0/src/imports.rs
     <a class="card linkcard" href="docs/install.html"><h3>Install</h3><p>macOS, Linux, Windows 10, 11 and Server, Docker, cargo.</p></a>
     <a class="card linkcard" href="docs/usage.html"><h3>Usage and flags</h3><p>Every flag, context lines, multiline, replace, JSON.</p></a>
     <a class="card linkcard" href="docs/agents.html"><h3>Use with AI agents</h3><p>A prompt to paste, the skill, machine readable output.</p></a>
+    <a class="card linkcard" href="docs/cache.html"><h3>Automatic cache</h3><p>Big trees get faster after the first search. No setup, nothing written into the repo.</p></a>
     <a class="card linkcard" href="docs/index-and-daemon.html"><h3>Index and daemon</h3><p>Millisecond searches on huge trees, and why it stays correct.</p></a>
     <a class="card linkcard" href="docs/benchmarks.html"><h3>Benchmarks</h3><p>Method, charts and every number.</p></a>
     <a class="card linkcard" href="docs/comparison.html"><h3>Compared with others</h3><p>Where scant wins, ties and loses.</p></a>
