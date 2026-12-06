@@ -1,3 +1,4 @@
+mod cache;
 mod cli;
 mod daemon;
 mod index;
@@ -7,6 +8,8 @@ mod plan;
 mod render;
 mod search;
 mod skill;
+mod spawn;
+mod stat;
 mod update;
 mod walk;
 
@@ -30,6 +33,9 @@ fn main() -> ExitCode {
     }
     if let Some(root) = &args.build_index {
         return build_index(root);
+    }
+    if let Some(root) = &args.refresh_cache {
+        return exit_with(cache::rebuild(root));
     }
     if let Some(root) = &args.serve {
         return exit_with(daemon::serve(root).map(|()| String::new()));

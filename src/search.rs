@@ -1,3 +1,4 @@
+use crate::cache::{self, Fact, Known, Signer, Stat};
 use crate::daemon;
 use crate::index::Index;
 use crate::matcher::{Bound, MatchSpec, Matcher};
@@ -6,7 +7,7 @@ use crate::plan;
 use crate::walk::{self, WalkSpec};
 use ignore::WalkState;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::{fs, sync::mpsc, sync::Arc};
 
 const BIG_TREE_FILES: usize = 20_000;
@@ -38,6 +39,8 @@ pub struct Query {
     pub case_insensitive: bool,
     pub walk: WalkSpec,
     pub use_index: bool,
+    /// Use and refresh the automatic search cache of big trees.
+    pub cache: bool,
     pub show: Show,
     /// Counts and file lists must be complete, so no early stop.
     pub exact: bool,
@@ -108,9 +111,17 @@ impl IndexView {
         Some(IndexView { index, allowed })
     }
 
-    fn rules_out(&self, path: &Path, meta: &fs::Metadata) -> bool {
+    fn rules_out(&self, path: &Path, st: Stat) -> bool {
         std::path::absolute(path)
-            .is_ok_and(|abs| self.index.can_skip(&abs, meta, self.allowed.as_deref()))
+            .is_ok_and(|abs| self.index.can_skip(&abs, st, self.allowed.as_deref()))
+    }
+}
+
+fn enough(q: &Query) -> usize {
+    if q.exact {
+        usize::MAX
+    } else {
+        q.limits.max.saturating_mul(2)
     }
 }
 
@@ -119,55 +130,268 @@ pub fn run(q: &Query) -> Result<Report, String> {
     if let Some(found) = daemon_candidates(q) {
         return scan_list(q, &matcher, found);
     }
-    let view = Arc::new(IndexView::open(q));
+    let index = IndexView::open(q);
+    let cache_root = cache_root(q).filter(|_| index.is_none());
+    let view = cache_root
+        .as_ref()
+        .and_then(|root| cache::open(root, plan::plan(&q.regex, q.case_insensitive)));
+    match view {
+        Some(view) => scan_cached(q, &matcher, view, cache_root),
+        None => walk_tree(q, &matcher, index, cache_root, None),
+    }
+}
+
+/// The root whose cache this search may use: one folder, standard rules.
+fn cache_root(q: &Query) -> Option<PathBuf> {
+    let eligible = q.cache
+        && q.walk.roots.len() == 1
+        && q.walk.matches_index_rules()
+        && q.limits.max_bytes == noise::MAX_BYTES;
+    let root = &q.walk.roots[0];
+    (eligible && root.is_dir()).then(|| root.clone())
+}
+
+fn walk_tree(
+    q: &Query,
+    matcher: &Arc<Matcher>,
+    index: Option<IndexView>,
+    cache_root: Option<PathBuf>,
+    old: Option<cache::View>,
+) -> Result<Report, String> {
     let limits = q.limits;
     let walker = walk::parallel(&q.walk)?;
     let (tx, rx) = mpsc::channel();
     let seen = AtomicUsize::new(0);
     // Same early stop as the daemon path: once the caps are comfortably full, stop walking.
     let hits = AtomicUsize::new(0);
-    let stopped = std::sync::atomic::AtomicBool::new(false);
-    let enough = if q.exact {
-        usize::MAX
-    } else {
-        q.limits.max.saturating_mul(2)
-    };
+    let stopped = AtomicBool::new(false);
+    let enough = enough(q);
+    let root = q.walk.roots[0].as_path();
+    let (index, old_view) = (index.as_ref(), old.as_ref());
     walker.run(|| {
         let tx = tx.clone();
         let (seen, hits, stopped) = (&seen, &hits, &stopped);
-        let matcher = Arc::clone(&matcher);
+        let matcher = Arc::clone(matcher);
         let show = &q.show;
-        let view = Arc::clone(&view);
         Box::new(move |entry| {
             if hits.load(Ordering::Relaxed) >= enough {
                 stopped.store(true, Ordering::Relaxed);
                 return WalkState::Quit;
             }
-            if let Ok(e) = entry {
-                if e.file_type().is_some_and(|t| t.is_file()) {
-                    seen.fetch_add(1, Ordering::Relaxed);
-                    let outcome = scan(
-                        e.path(),
-                        e.path(),
-                        &matcher,
-                        &limits,
-                        show,
-                        view.as_ref().as_ref(),
-                    );
-                    if let Scan::Found(f) = &outcome {
-                        hits.fetch_add(f.count.min(limits.per_file), Ordering::Relaxed);
-                    }
-                    let _ = tx.send(outcome);
-                }
+            let Ok(e) = entry else {
+                return WalkState::Continue;
+            };
+            if !e.file_type().is_some_and(|t| t.is_file()) {
+                return WalkState::Continue;
             }
+            seen.fetch_add(1, Ordering::Relaxed);
+            // An outdated cache still lets unchanged files be skipped.
+            let known =
+                old_view.and_then(|v| cache::rel_of(root, e.path()).and_then(|r| v.known(&r)));
+            let gate = Gate {
+                stat: None,
+                known,
+                signer: None,
+            };
+            let (outcome, _) = scan(e.path(), e.path(), &matcher, &limits, show, index, gate);
+            if let Scan::Found(f) = &outcome {
+                hits.fetch_add(f.count.min(limits.per_file), Ordering::Relaxed);
+            }
+            let _ = tx.send(outcome);
             WalkState::Continue
         })
     });
     drop(tx);
     let mut report = finish(rx);
     report.partial = stopped.load(Ordering::Relaxed);
-    report.suggest_index =
-        view.is_none() && q.use_index && seen.load(Ordering::Relaxed) > BIG_TREE_FILES;
+    let files = seen.load(Ordering::Relaxed);
+    // Signing every file here would make this search several times slower, so
+    // a short lived background process builds the cache once this one is done.
+    let cached = cache_root.is_some_and(|root| {
+        let wanted = old.is_some() || files > cache::min_files();
+        let started = wanted && cache::request_rebuild(&root);
+        if started {
+            cache::trace(|| "building in the background".into());
+        }
+        started
+    });
+    report.suggest_index = index.is_none() && !cached && q.use_index && files > BIG_TREE_FILES;
+    Ok(report)
+}
+
+/// One file the cache lists, ready to search.
+struct Listed<'a> {
+    rel: &'a str,
+    name: &'a str,
+    known: Known,
+}
+
+/// Shared state of the threads that search cached files.
+struct Pass<'a> {
+    q: &'a Query,
+    matcher: &'a Matcher,
+    filter: walk::PathFilter,
+    root: &'a Path,
+    hits: AtomicUsize,
+    stopped: AtomicBool,
+    enough: usize,
+    /// Files that had to be read, for SCANT_CACHE_TRACE.
+    read: AtomicUsize,
+    tx: mpsc::Sender<Scan>,
+    learn: mpsc::Sender<(String, Fact)>,
+}
+
+impl Pass<'_> {
+    /// Searches the files of one folder. False once the caps are full.
+    fn folder(&self, dir: &cache::Dir, files: &[Listed], signer: &mut Signer) -> bool {
+        let lim = &self.q.limits;
+        for e in files {
+            if self.hits.load(Ordering::Relaxed) >= self.enough {
+                self.stopped.store(true, Ordering::Relaxed);
+                return false;
+            }
+            let shown = self.root.join(e.rel);
+            if !self.filter.allows(&shown) {
+                continue;
+            }
+            if e.known.flag == cache::FLAG_GENERATED {
+                let _ = self.tx.send(Scan::Skip(Reason::Generated));
+                continue;
+            }
+            let Some(st) = dir.stat(e.name) else {
+                continue;
+            };
+            if st.size <= lim.max_bytes && e.known.rules_out(st) {
+                continue;
+            }
+            self.read.fetch_add(1, Ordering::Relaxed);
+            let gate = Gate {
+                stat: Some(st),
+                known: Some(e.known),
+                signer: Some(&mut *signer),
+            };
+            let (outcome, fact) = scan(&shown, &shown, self.matcher, lim, &self.q.show, None, gate);
+            if let Some(f @ Fact::Fresh { .. }) = fact {
+                let _ = self.learn.send((e.rel.to_string(), f));
+            }
+            if let Scan::Found(f) = &outcome {
+                self.hits
+                    .fetch_add(f.count.min(lim.per_file), Ordering::Relaxed);
+            }
+            let _ = self.tx.send(outcome);
+        }
+        true
+    }
+}
+
+/// Searches the files the cache lists, with no directory walk. Files whose
+/// filter rules the query out are only looked up, never read. Folder mtimes
+/// are checked at the same time; changed folders are relisted afterwards and
+/// their new files searched then. If the cache turns out to be outdated, the
+/// search falls back to a walk that still skips unchanged files.
+fn scan_cached(
+    q: &Query,
+    matcher: &Matcher,
+    mut view: cache::View,
+    cache_root: Option<PathBuf>,
+) -> Result<Report, String> {
+    let (tx, rx) = mpsc::channel();
+    let (learn_tx, learn_rx) = mpsc::channel();
+    let pass = Pass {
+        q,
+        matcher,
+        filter: walk::PathFilter::new(&q.walk)?,
+        root: &q.walk.roots[0],
+        hits: AtomicUsize::new(0),
+        stopped: AtomicBool::new(false),
+        enough: enough(q),
+        read: AtomicUsize::new(0),
+        tx,
+        learn: learn_tx,
+    };
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let report = {
+        let groups = view.groups();
+        let check = cache::DirCheck::new(&view);
+        let next = AtomicUsize::new(0);
+        let changed: Vec<_> = std::thread::scope(|s| {
+            let workers: Vec<_> = (0..threads)
+                .map(|_| {
+                    let (pass, groups, check, next, view) = (&pass, &groups, &check, &next, &view);
+                    s.spawn(move || {
+                        let changed = check.work();
+                        let mut signer = Signer::default();
+                        while let Some(g) = groups.get(next.fetch_add(1, Ordering::Relaxed)) {
+                            let files: Vec<Listed> = view
+                                .entries(g)
+                                .into_iter()
+                                .map(|e| Listed {
+                                    rel: e.rel,
+                                    name: e.name,
+                                    known: e.known,
+                                })
+                                .collect();
+                            if !pass.folder(
+                                &cache::Dir::open(&view.dir_path(g.dir)),
+                                &files,
+                                &mut signer,
+                            ) {
+                                break;
+                            }
+                        }
+                        changed
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .map(|w| w.join().unwrap_or_default())
+                .collect()
+        });
+        check.finish(changed)
+    };
+    let Some(added) = view.apply(report) else {
+        cache::trace(|| "outdated, walking instead".into());
+        drop(pass);
+        return walk_tree(
+            q,
+            &Arc::new(build_matcher(q)?),
+            None,
+            cache_root,
+            Some(view),
+        );
+    };
+    let mut signer = Signer::default();
+    let fresh: Vec<(String, Known)> = added
+        .into_iter()
+        .filter_map(|rel| view.known(&rel).map(|k| (rel, k)))
+        .collect();
+    for (rel, known) in &fresh {
+        let (dir, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+        let listed = [Listed {
+            rel,
+            name,
+            known: *known,
+        }];
+        if !pass.folder(&cache::Dir::open(&view.dir_path(dir)), &listed, &mut signer) {
+            break;
+        }
+    }
+    let partial = pass.stopped.load(Ordering::Relaxed);
+    cache::trace(|| {
+        format!(
+            "warm, {} files read, {} new",
+            pass.read.load(Ordering::Relaxed),
+            fresh.len()
+        )
+    });
+    drop(pass);
+    let mut report = finish(rx);
+    report.partial = partial;
+    learn_rx
+        .into_iter()
+        .for_each(|(rel, f)| view.learn(&rel, f));
+    cache::save_view(view, q.walk.roots[0].as_path());
     Ok(report)
 }
 
@@ -246,7 +470,8 @@ fn scan_list(q: &Query, matcher: &Matcher, found: daemon::Candidates) -> Result<
                     let Some((abs, shown)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) else {
                         break;
                     };
-                    let outcome = scan(abs, shown, matcher, limits, &q.show, None);
+                    let (outcome, _) =
+                        scan(abs, shown, matcher, limits, &q.show, None, Gate::default());
                     if let Scan::Found(f) = &outcome {
                         hits.fetch_add(f.count.min(limits.per_file), Ordering::Relaxed);
                     }
@@ -269,41 +494,82 @@ fn build_matcher(q: &Query) -> Result<Matcher, String> {
     })
 }
 
+/// What the caller already knows about a file before it is scanned.
+#[derive(Default)]
+struct Gate<'a> {
+    stat: Option<Stat>,
+    known: Option<Known>,
+    /// Set when the cache is being written: sign every file that is read.
+    signer: Option<&'a mut Signer>,
+}
+
+/// Searches one file. The fact is what the cache should remember about it,
+/// None when the file is gone.
 fn scan(
     path: &Path,
     shown: &Path,
     matcher: &Matcher,
     lim: &Limits,
     show: &Show,
-    view: Option<&IndexView>,
-) -> Scan {
-    if lim.skip_noise && noise::is_generated(path) {
-        return Scan::Skip(Reason::Generated);
-    }
-    let Ok(meta) = fs::metadata(path) else {
-        return Scan::Miss;
+    index: Option<&IndexView>,
+    gate: Gate,
+) -> (Scan, Option<Fact>) {
+    let seen = cache::now_ns();
+    let fresh = |stat, flag, sig| {
+        Some(Fact::Fresh {
+            stat,
+            seen,
+            flag,
+            sig,
+        })
     };
-    if meta.len() > lim.max_bytes {
-        return Scan::Skip(Reason::Large);
+    if lim.skip_noise && noise::is_generated(path) {
+        let none = Stat { size: 0, mtime: 0 };
+        return (
+            Scan::Skip(Reason::Generated),
+            fresh(none, cache::FLAG_GENERATED, None),
+        );
     }
-    if view.is_some_and(|v| v.rules_out(path, &meta)) {
-        return Scan::Miss;
+    let Some(st) = gate.stat.or_else(|| Stat::path(path)) else {
+        return (Scan::Miss, None);
+    };
+    if st.size > lim.max_bytes {
+        return (
+            Scan::Skip(Reason::Large),
+            fresh(st, cache::FLAG_LARGE, None),
+        );
+    }
+    if index.is_some_and(|v| v.rules_out(path, st)) {
+        return (Scan::Miss, None);
+    }
+    let unchanged = gate.known.is_some_and(|k| k.trusted(st));
+    if unchanged && gate.known.is_some_and(|k| k.rules_out(st)) {
+        return (Scan::Miss, Some(Fact::Unchanged));
     }
     let Ok(data) = fs::read(path) else {
-        return Scan::Miss;
+        return (Scan::Miss, fresh(st, 0, None));
     };
-    if !matcher.is_match(&data) {
+    let fact = if unchanged {
+        Some(Fact::Unchanged)
+    } else {
+        fresh(st, 0, gate.signer.map(|s| s.sign(&data)))
+    };
+    (search_data(shown, &data, matcher, lim, show), fact)
+}
+
+fn search_data(shown: &Path, data: &[u8], matcher: &Matcher, lim: &Limits, show: &Show) -> Scan {
+    if !matcher.is_match(data) {
         return Scan::Miss;
     }
     if lim.skip_noise {
-        if let Some(reason) = noise::classify(&data) {
+        if let Some(reason) = noise::classify(data) {
             return Scan::Skip(reason);
         }
     }
-    let Some(bound) = matcher.bind(&data) else {
+    let Some(bound) = matcher.bind(data) else {
         return Scan::Miss;
     };
-    collect(shown, &data, &bound, show, lim)
+    collect(shown, data, &bound, show, lim)
 }
 
 fn line_start(data: &[u8], at: usize) -> usize {

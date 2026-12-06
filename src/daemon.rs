@@ -124,7 +124,7 @@ pub fn start(root: &Path) -> Result<String, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    detach(&mut cmd);
+    crate::spawn::detach(&mut cmd);
     cmd.spawn().map_err(|e| e.to_string())?;
     for _ in 0..50 {
         std::thread::sleep(Duration::from_millis(100));
@@ -134,23 +134,6 @@ pub fn start(root: &Path) -> Result<String, String> {
     }
     Err("daemon did not come up (index missing or watcher limit?)".into())
 }
-
-#[cfg(unix)]
-fn detach(cmd: &mut Command) {
-    use std::os::unix::process::CommandExt;
-    cmd.process_group(0);
-}
-
-#[cfg(windows)]
-fn detach(cmd: &mut Command) {
-    use std::os::windows::process::CommandExt;
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    cmd.creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW);
-}
-
-#[cfg(not(any(unix, windows)))]
-fn detach(_cmd: &mut Command) {}
 
 pub fn stop(root: &Path) -> Result<String, String> {
     let root = std::path::absolute(root).map_err(|e| e.to_string())?;

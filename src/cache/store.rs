@@ -1,0 +1,691 @@
+//! On disk layout of the cache. One base file with every file's metadata and
+//! the bit-sliced filters, plus a small delta file with what changed since.
+//! Both are written to a temporary file and renamed into place.
+
+use super::sig::{self, Sig, CLASSES, MIN_BITS};
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+const BASE_MAGIC: &[u8; 8] = b"SCANTC01";
+const DELTA_MAGIC: &[u8; 8] = b"SCANTD01";
+pub const BASE_FILE: &str = "sig.bin";
+pub const DELTA_FILE: &str = "delta.bin";
+/// Class byte of a file that has no filter and is always read.
+pub const NO_SIG: u8 = u8::MAX;
+
+#[derive(Clone)]
+pub struct FileRec {
+    pub rel: String,
+    pub size: u64,
+    pub mtime: u64,
+    /// When the content behind this record was read. Records whose mtime is
+    /// within the freshness window of this time are not trusted.
+    pub seen: u64,
+    pub flag: u8,
+    pub sig: Option<Sig>,
+}
+
+#[derive(Clone)]
+pub struct DirRec {
+    pub rel: String,
+    pub mtime: u64,
+    pub seen: u64,
+}
+
+/// Everything a complete walk learned. Files are sorted by super::order.
+pub struct Snapshot {
+    pub root: PathBuf,
+    pub built_at: u64,
+    pub rules: Vec<(PathBuf, u64)>,
+    pub dirs: Vec<DirRec>,
+    pub files: Vec<FileRec>,
+}
+
+/// Changes since the base was written. Gone entries have no record.
+#[derive(Default)]
+pub struct Delta {
+    pub dirs: Vec<(String, Option<DirRec>)>,
+    pub files: Vec<(String, Option<FileRec>)>,
+}
+
+/// A loaded base. The header stays one buffer and its arrays are read in place.
+pub struct Base {
+    file: File,
+    path: PathBuf,
+    buf: Vec<u8>,
+    pub built_at: u64,
+    rules: Vec<(PathBuf, u64)>,
+    n: usize,
+    dir_n: usize,
+    dir_offsets: usize,
+    dir_blob: usize,
+    dir_mtime: usize,
+    dir_seen: usize,
+    offsets: usize,
+    blob: usize,
+    size: usize,
+    mtime: usize,
+    seen: usize,
+    flag: usize,
+    class: usize,
+    slot: usize,
+    groups: usize,
+    group_n: usize,
+    /// Per class: number of files and file offset of its rows.
+    pub classes: [(u32, u64); CLASSES],
+}
+
+struct Out(Vec<u8>);
+
+impl Out {
+    fn u8(&mut self, v: u8) {
+        self.0.push(v);
+    }
+    fn u32(&mut self, v: u32) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    fn u64(&mut self, v: u64) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    fn str(&mut self, s: &str) {
+        self.u32(s.len() as u32);
+        self.0.extend_from_slice(s.as_bytes());
+    }
+    fn sig(&mut self, sig: Option<&Sig>) {
+        match sig {
+            None => self.u8(NO_SIG),
+            Some(s) => {
+                self.u8(s.bits);
+                s.words.iter().for_each(|&w| self.u64(w));
+            }
+        }
+    }
+}
+
+struct In<'a> {
+    buf: &'a [u8],
+    pos: usize,
+}
+
+impl<'a> In<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let s = self.buf.get(self.pos..self.pos.checked_add(n)?)?;
+        self.pos += n;
+        Some(s)
+    }
+    fn u8(&mut self) -> Option<u8> {
+        self.take(1).map(|b| b[0])
+    }
+    fn u32(&mut self) -> Option<u32> {
+        self.take(4)
+            .map(|b| u32::from_le_bytes(b.try_into().unwrap_or_default()))
+    }
+    fn u64(&mut self) -> Option<u64> {
+        self.take(8)
+            .map(|b| u64::from_le_bytes(b.try_into().unwrap_or_default()))
+    }
+    fn str(&mut self) -> Option<String> {
+        let n = self.u32()? as usize;
+        String::from_utf8(self.take(n)?.to_vec()).ok()
+    }
+    fn sig(&mut self) -> Option<Option<Sig>> {
+        let bits = self.u8()?;
+        if bits == NO_SIG {
+            return Some(None);
+        }
+        if !(MIN_BITS..=sig::MAX_BITS).contains(&u32::from(bits)) {
+            return None;
+        }
+        let words = (0..(1usize << bits) / 64)
+            .map(|_| self.u64())
+            .collect::<Option<Vec<_>>>()?;
+        Some(Some(Sig { bits, words }))
+    }
+}
+
+fn root_str(root: &Path) -> Option<&str> {
+    root.to_str()
+}
+
+fn write_atomic(
+    dir: &Path,
+    name: &str,
+    fill: impl FnOnce(&mut io::BufWriter<File>) -> io::Result<()>,
+) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!("{name}.{}.tmp", std::process::id()));
+    let result = (|| {
+        let mut f = io::BufWriter::new(File::create(&tmp)?);
+        fill(&mut f)?;
+        // No fsync: a torn file after a crash fails the checks in load and is rebuilt.
+        drop(f.into_inner().map_err(io::IntoInnerError::into_error)?);
+        fs::rename(&tmp, dir.join(name))
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Writes a full base and drops the delta. Returns the bytes written.
+pub fn write_base(dir: &Path, snap: &Snapshot) -> io::Result<u64> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "path is not UTF-8");
+    let root = root_str(&snap.root).ok_or_else(invalid)?;
+    let mut members: Vec<Vec<&Sig>> = vec![Vec::new(); CLASSES];
+    let mut class = Vec::with_capacity(snap.files.len());
+    let mut slot = Vec::with_capacity(snap.files.len());
+    for f in &snap.files {
+        match &f.sig {
+            Some(s) => {
+                class.push(s.class() as u8);
+                slot.push(members[s.class()].len() as u32);
+                members[s.class()].push(s);
+            }
+            None => {
+                class.push(NO_SIG);
+                slot.push(0);
+            }
+        }
+    }
+
+    let mut h = Out(Vec::new());
+    h.str(env!("CARGO_PKG_VERSION"));
+    h.str(root);
+    h.u64(snap.built_at);
+    h.u32(snap.rules.len() as u32);
+    for (p, m) in &snap.rules {
+        h.str(p.to_str().ok_or_else(invalid)?);
+        h.u64(*m);
+    }
+    h.u32(snap.dirs.len() as u32);
+    let mut off = 0u32;
+    h.u32(0);
+    for d in &snap.dirs {
+        off += d.rel.len() as u32;
+        h.u32(off);
+    }
+    snap.dirs
+        .iter()
+        .for_each(|d| h.0.extend_from_slice(d.rel.as_bytes()));
+    snap.dirs.iter().for_each(|d| h.u64(d.mtime));
+    snap.dirs.iter().for_each(|d| h.u64(d.seen));
+    h.u32(snap.files.len() as u32);
+    let mut off = 0u32;
+    h.u32(0);
+    for f in &snap.files {
+        off += f.rel.len() as u32;
+        h.u32(off);
+    }
+    snap.files
+        .iter()
+        .for_each(|f| h.0.extend_from_slice(f.rel.as_bytes()));
+    snap.files.iter().for_each(|f| h.u64(f.size));
+    snap.files.iter().for_each(|f| h.u64(f.mtime));
+    snap.files.iter().for_each(|f| h.u64(f.seen));
+    snap.files.iter().for_each(|f| h.u8(f.flag));
+    h.0.extend_from_slice(&class);
+    slot.iter().for_each(|&s| h.u32(s));
+    let starts: Vec<u32> = (0..snap.files.len())
+        .filter(|&i| {
+            i == 0
+                || super::parent_of(&snap.files[i].rel) != super::parent_of(&snap.files[i - 1].rel)
+        })
+        .map(|i| i as u32)
+        .collect();
+    h.u32(starts.len() as u32);
+    starts.iter().for_each(|&s| h.u32(s));
+    // Header is magic, its own length, the body above, then the class table.
+    let prefix = 8 + 8 + h.0.len() as u64 + (CLASSES as u64) * 12;
+    let mut at = prefix;
+    for (c, m) in members.iter().enumerate() {
+        h.u32(m.len() as u32);
+        h.u64(at);
+        at += (m.len().div_ceil(64) << (MIN_BITS as usize + c)) as u64 * 8;
+    }
+    let mut head = Vec::with_capacity(16 + h.0.len());
+    head.extend_from_slice(BASE_MAGIC);
+    head.extend_from_slice(&prefix.to_le_bytes());
+    head.extend_from_slice(&h.0);
+    // One class at a time, so only one class of rows is in memory at once.
+    write_atomic(dir, BASE_FILE, |f| {
+        f.write_all(&head)?;
+        for (c, m) in members.iter().enumerate() {
+            for w in sig::slice(MIN_BITS + c as u32, m) {
+                f.write_all(&w.to_le_bytes())?;
+            }
+        }
+        Ok(())
+    })?;
+    let _ = fs::remove_file(dir.join(DELTA_FILE));
+    Ok(at)
+}
+
+pub fn write_delta(dir: &Path, base_built_at: u64, delta: &Delta) -> io::Result<()> {
+    let mut o = Out(Vec::new());
+    o.0.extend_from_slice(DELTA_MAGIC);
+    o.str(env!("CARGO_PKG_VERSION"));
+    o.u64(base_built_at);
+    o.u32(delta.dirs.len() as u32);
+    for (rel, d) in &delta.dirs {
+        o.str(rel);
+        match d {
+            Some(d) => {
+                o.u8(1);
+                o.u64(d.mtime);
+                o.u64(d.seen);
+            }
+            None => o.u8(0),
+        }
+    }
+    o.u32(delta.files.len() as u32);
+    for (rel, f) in &delta.files {
+        o.str(rel);
+        match f {
+            Some(f) => {
+                o.u8(1);
+                o.u64(f.size);
+                o.u64(f.mtime);
+                o.u64(f.seen);
+                o.u8(f.flag);
+                o.sig(f.sig.as_ref());
+            }
+            None => o.u8(0),
+        }
+    }
+    write_atomic(dir, DELTA_FILE, |f| f.write_all(&o.0))
+}
+
+pub fn read_delta(dir: &Path, base_built_at: u64) -> Option<Delta> {
+    let buf = fs::read(dir.join(DELTA_FILE)).ok()?;
+    let mut r = In { buf: &buf, pos: 0 };
+    if r.take(8)? != DELTA_MAGIC
+        || r.str()? != env!("CARGO_PKG_VERSION")
+        || r.u64()? != base_built_at
+    {
+        return None;
+    }
+    let mut delta = Delta::default();
+    for _ in 0..r.u32()? {
+        let rel = r.str()?;
+        let rec = match r.u8()? {
+            0 => None,
+            _ => Some(DirRec {
+                rel: rel.clone(),
+                mtime: r.u64()?,
+                seen: r.u64()?,
+            }),
+        };
+        delta.dirs.push((rel, rec));
+    }
+    for _ in 0..r.u32()? {
+        let rel = r.str()?;
+        let rec = match r.u8()? {
+            0 => None,
+            _ => Some(FileRec {
+                rel: rel.clone(),
+                size: r.u64()?,
+                mtime: r.u64()?,
+                seen: r.u64()?,
+                flag: r.u8()?,
+                sig: r.sig()?,
+            }),
+        };
+        delta.files.push((rel, rec));
+    }
+    Some(delta)
+}
+
+impl Base {
+    /// None when the file is missing, damaged, from another scant version or
+    /// another root.
+    pub fn load(dir: &Path, root: &Path) -> Option<Base> {
+        let path = dir.join(BASE_FILE);
+        let mut file = File::open(&path).ok()?;
+        let mut top = [0u8; 16];
+        io::Read::read_exact(&mut file, &mut top).ok()?;
+        if &top[..8] != BASE_MAGIC {
+            return None;
+        }
+        let prefix = u64::from_le_bytes(top[8..].try_into().ok()?);
+        let body_len = usize::try_from(prefix.checked_sub(16)?).ok()?;
+        let mut buf = vec![0u8; body_len];
+        io::Read::read_exact(&mut file, &mut buf).ok()?;
+        let mut r = In { buf: &buf, pos: 0 };
+        if r.str()? != env!("CARGO_PKG_VERSION") || Path::new(&r.str()?) != root {
+            return None;
+        }
+        let built_at = r.u64()?;
+        let rules = (0..r.u32()?)
+            .map(|_| Some((PathBuf::from(r.str()?), r.u64()?)))
+            .collect::<Option<Vec<_>>>()?;
+        let dir_n = r.u32()? as usize;
+        let dir_offsets = r.pos;
+        r.take((dir_n + 1) * 4)?;
+        let dir_blob = r.pos;
+        let dir_blob_len = u32_at(&buf, dir_offsets, dir_n) as usize;
+        r.take(dir_blob_len)?;
+        let dir_mtime = r.pos;
+        r.take(dir_n * 8)?;
+        let dir_seen = r.pos;
+        r.take(dir_n * 8)?;
+        let n = r.u32()? as usize;
+        let offsets = r.pos;
+        r.take((n + 1) * 4)?;
+        let blob = r.pos;
+        r.take(u32_at(&buf, offsets, n) as usize)?;
+        let size = r.pos;
+        r.take(n * 8)?;
+        let mtime = r.pos;
+        r.take(n * 8)?;
+        let seen = r.pos;
+        r.take(n * 8)?;
+        let flag = r.pos;
+        r.take(n)?;
+        let class = r.pos;
+        r.take(n)?;
+        let slot = r.pos;
+        r.take(n * 4)?;
+        let group_n = r.u32()? as usize;
+        let groups = r.pos;
+        r.take(group_n * 4)?;
+        let mut classes = [(0u32, 0u64); CLASSES];
+        for c in &mut classes {
+            *c = (r.u32()?, r.u64()?);
+        }
+        let base = Base {
+            file,
+            path,
+            buf,
+            built_at,
+            rules,
+            n,
+            dir_n,
+            dir_offsets,
+            dir_blob,
+            dir_mtime,
+            dir_seen,
+            offsets,
+            blob,
+            size,
+            mtime,
+            seen,
+            flag,
+            class,
+            slot,
+            groups,
+            group_n,
+            classes,
+        };
+        let len = base.file.metadata().ok()?.len();
+        let rows_fit = (0..CLASSES).all(|c| {
+            let bytes = (base.row_words(c) << (MIN_BITS as usize + c)) as u64 * 8;
+            base.classes[c]
+                .1
+                .checked_add(bytes)
+                .is_some_and(|end| end <= len)
+        });
+        (rows_fit && base.consistent()).then_some(base)
+    }
+
+    /// Offsets grow, string bounds stay inside their blob, classes and slots
+    /// are in range and groups are increasing. Accessors rely on this.
+    fn consistent(&self) -> bool {
+        let rising = |at: usize, n: usize| {
+            (0..n).all(|i| u32_at(&self.buf, at, i) <= u32_at(&self.buf, at, i + 1))
+        };
+        let classes_ok = (0..self.n).all(|i| {
+            let c = self.class(i);
+            c == NO_SIG
+                || (usize::from(c) < CLASSES && self.slot(i) < self.classes[usize::from(c)].0)
+        });
+        let groups_ok = (0..self.group_n).all(|k| {
+            let g = u32_at(&self.buf, self.groups, k) as usize;
+            g < self.n && (k == 0 || (u32_at(&self.buf, self.groups, k - 1) as usize) < g)
+        });
+        rising(self.dir_offsets, self.dir_n)
+            && rising(self.offsets, self.n)
+            && classes_ok
+            && groups_ok
+    }
+
+    /// Checks up to n recorded rule files from index from. None past the end.
+    pub fn rules_unchanged(
+        &self,
+        from: usize,
+        n: usize,
+        stamp: impl Fn(&Path) -> u64,
+    ) -> Option<bool> {
+        let chunk = self.rules.get(from..)?.iter().take(n);
+        (from < self.rules.len()).then(|| chunk.clone().all(|(p, m)| stamp(p) == *m))
+    }
+
+    /// Recorded rule files of one folder: its ignore files and its git exclude.
+    pub fn rules_in(&self, dir_abs: &Path) -> Vec<&PathBuf> {
+        let exclude = dir_abs.join(".git").join("info").join("exclude");
+        self.rules
+            .iter()
+            .map(|(p, _)| p)
+            .filter(|p| p.parent() == Some(dir_abs) || **p == exclude)
+            .collect()
+    }
+
+    fn str_at(&self, offsets: usize, blob: usize, i: usize) -> &str {
+        let (a, b) = (
+            u32_at(&self.buf, offsets, i) as usize,
+            u32_at(&self.buf, offsets, i + 1) as usize,
+        );
+        std::str::from_utf8(&self.buf[blob + a..blob + b]).unwrap_or_default()
+    }
+
+    pub fn dir_len(&self) -> usize {
+        self.dir_n
+    }
+
+    pub fn dir_rel(&self, i: usize) -> &str {
+        self.str_at(self.dir_offsets, self.dir_blob, i)
+    }
+
+    pub fn dir_stamp(&self, i: usize) -> (u64, u64) {
+        (
+            u64_at(&self.buf, self.dir_mtime, i),
+            u64_at(&self.buf, self.dir_seen, i),
+        )
+    }
+
+    pub fn size(&self, i: usize) -> u64 {
+        u64_at(&self.buf, self.size, i)
+    }
+
+    pub fn mtime(&self, i: usize) -> u64 {
+        u64_at(&self.buf, self.mtime, i)
+    }
+
+    pub fn seen(&self, i: usize) -> u64 {
+        u64_at(&self.buf, self.seen, i)
+    }
+
+    pub fn flag(&self, i: usize) -> u8 {
+        self.buf[self.flag + i]
+    }
+
+    pub fn class(&self, i: usize) -> u8 {
+        self.buf[self.class + i]
+    }
+
+    pub fn slot(&self, i: usize) -> u32 {
+        u32_at(&self.buf, self.slot, i)
+    }
+
+    /// Start of every folder's run of files.
+    pub fn group_starts(&self) -> impl Iterator<Item = usize> + '_ {
+        (0..self.group_n).map(|k| u32_at(&self.buf, self.groups, k) as usize)
+    }
+
+    pub fn len(&self) -> usize {
+        self.n
+    }
+
+    pub fn rel(&self, i: usize) -> &str {
+        self.str_at(self.offsets, self.blob, i)
+    }
+
+    /// Index of a path, or where it would be inserted.
+    pub fn find(&self, rel: &str) -> Result<usize, usize> {
+        let (mut lo, mut hi) = (0, self.len());
+        while lo < hi {
+            let mid = (lo + hi) / 2;
+            match super::order(self.rel(mid), rel) {
+                std::cmp::Ordering::Less => lo = mid + 1,
+                std::cmp::Ordering::Greater => hi = mid,
+                std::cmp::Ordering::Equal => return Ok(mid),
+            }
+        }
+        Err(lo)
+    }
+
+    /// Words per row in a class.
+    pub fn row_words(&self, class: usize) -> usize {
+        (self.classes[class].0 as usize).div_ceil(64)
+    }
+
+    pub fn read_row(&self, class: usize, row: usize) -> io::Result<Vec<u64>> {
+        let words = self.row_words(class);
+        let mut buf = vec![0u8; words * 8];
+        let at = self.classes[class].1 + (row * words * 8) as u64;
+        read_exact_at(&self.file, &mut buf, at)?;
+        Ok(buf
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| u64::from_le_bytes(*c))
+            .collect())
+    }
+
+    /// Every filter of one class, by slot. Used only when the base is rewritten.
+    pub fn class_sigs(&self, class: usize) -> io::Result<Vec<Sig>> {
+        let bits = MIN_BITS + class as u32;
+        let words = self.row_words(class) * (1usize << bits);
+        let mut buf = vec![0u8; words * 8];
+        read_exact_at(&self.file, &mut buf, self.classes[class].1)?;
+        let rows: Vec<u64> = buf
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| u64::from_le_bytes(*c))
+            .collect();
+        Ok(sig::unslice(bits, self.classes[class].0 as usize, &rows))
+    }
+
+    /// Marks the base as recently used, for least recently used eviction.
+    pub fn touch(&self, now: std::time::SystemTime) {
+        let old = self
+            .file
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|m| now.duration_since(m).is_ok_and(|d| d.as_secs() > 60));
+        if old {
+            if let Ok(f) = File::options().append(true).open(&self.path) {
+                let _ = f.set_modified(now);
+            }
+        }
+    }
+}
+
+fn u32_at(buf: &[u8], at: usize, i: usize) -> u32 {
+    let p = at + i * 4;
+    u32::from_le_bytes([buf[p], buf[p + 1], buf[p + 2], buf[p + 3]])
+}
+
+fn u64_at(buf: &[u8], at: usize, i: usize) -> u64 {
+    let p = at + i * 8;
+    let mut b = [0u8; 8];
+    b.copy_from_slice(&buf[p..p + 8]);
+    u64::from_le_bytes(b)
+}
+
+#[cfg(unix)]
+fn read_exact_at(f: &File, buf: &mut [u8], at: u64) -> io::Result<()> {
+    std::os::unix::fs::FileExt::read_exact_at(f, buf, at)
+}
+
+#[cfg(windows)]
+fn read_exact_at(f: &File, mut buf: &mut [u8], mut at: u64) -> io::Result<()> {
+    use std::os::windows::fs::FileExt;
+    while !buf.is_empty() {
+        match f.seek_read(buf, at)? {
+            0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+            n => {
+                buf = &mut buf[n..];
+                at += n as u64;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snapshot(root: &Path) -> Snapshot {
+        let mut signer = sig::Signer::default();
+        let files = ["a.rs", "src/b.rs", "src/c.rs"]
+            .iter()
+            .map(|rel| FileRec {
+                rel: rel.to_string(),
+                size: 10,
+                mtime: 5,
+                seen: 9_000_000_000,
+                flag: 0,
+                sig: Some(signer.sign(rel.as_bytes())),
+            })
+            .collect();
+        let dirs = ["", "src"]
+            .iter()
+            .map(|rel| DirRec {
+                rel: rel.to_string(),
+                mtime: 1,
+                seen: 2,
+            })
+            .collect();
+        Snapshot {
+            root: root.to_path_buf(),
+            built_at: 7,
+            rules: Vec::new(),
+            dirs,
+            files,
+        }
+    }
+
+    #[test]
+    fn base_roundtrip_and_other_root_is_rejected() {
+        let dir = std::env::temp_dir().join(format!("scant-store-{}", std::process::id()));
+        let root = std::env::temp_dir().join("scant-root-a");
+        write_base(&dir, &snapshot(&root)).unwrap();
+        let base = Base::load(&dir, &root).expect("own root loads");
+        assert_eq!(base.len(), 3);
+        assert_eq!(base.rel(1), "src/b.rs");
+        assert_eq!(base.find("src/c.rs"), Ok(2));
+        assert_eq!(base.group_starts().collect::<Vec<_>>(), vec![0, 1]);
+        assert!(Base::load(&dir, &std::env::temp_dir().join("scant-root-b")).is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn damaged_base_is_rejected() {
+        let dir = std::env::temp_dir().join(format!("scant-store-bad-{}", std::process::id()));
+        let root = std::env::temp_dir().join("scant-root-a");
+        write_base(&dir, &snapshot(&root)).unwrap();
+        let path = dir.join(BASE_FILE);
+        let mut bytes = fs::read(&path).unwrap();
+        for cut in [10, 40, bytes.len() / 2] {
+            fs::write(&path, &bytes[..cut]).unwrap();
+            assert!(Base::load(&dir, &root).is_none(), "cut at {cut}");
+        }
+        bytes[20] ^= 0xFF;
+        fs::write(&path, &bytes).unwrap();
+        assert!(Base::load(&dir, &root).is_none());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

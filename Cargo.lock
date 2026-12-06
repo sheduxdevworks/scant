@@ -427,6 +427,7 @@ dependencies = [
  "fancy-regex",
  "getrandom",
  "ignore",
+ "libc",
  "memchr",
  "notify",
  "regex",

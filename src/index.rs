@@ -560,7 +560,7 @@ impl Index {
 
     /// True when the index proves this file cannot match: it is unchanged since
     /// the build and is either noise or outside the candidate set.
-    pub fn can_skip(&self, abs: &Path, meta: &fs::Metadata, allowed: Option<&[bool]>) -> bool {
+    pub fn can_skip(&self, abs: &Path, st: crate::stat::Stat, allowed: Option<&[bool]>) -> bool {
         let Some(rel) = abs.strip_prefix(&self.root).ok().map(rel_string) else {
             return false;
         };
@@ -571,7 +571,7 @@ impl Index {
             return false;
         };
         let e = &self.files[id];
-        if !self.unchanged(e, meta.len(), mtime_ns(meta)) {
+        if !self.unchanged(e, st.size, st.mtime) {
             return false;
         }
         e.flag != 0 || allowed.is_some_and(|a| !a[id])
