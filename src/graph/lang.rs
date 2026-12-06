@@ -25,6 +25,11 @@ const PHP_CALLS: &str = r#"
 "#;
 /// Marker: the JavaScript tags plus TS_CALLS.
 const TS_EXTRA: &str = "typescript";
+const RUST_CALLS: &str = r#"
+(call_expression function: (scoped_identifier name: (identifier) @name)) @reference.call
+(call_expression function: (generic_function function: [(identifier) @name (scoped_identifier name: (identifier) @name) (field_expression field: (field_identifier) @name)])) @reference.call
+(macro_invocation macro: (identifier) @name) @reference.call
+"#;
 const C_CALLS: &str = r#"
 (call_expression function: [(identifier) @name (field_expression field: (field_identifier) @name)]) @reference.call
 "#;
@@ -92,7 +97,7 @@ fn build(id: Id) -> Lang {
             "rust",
             tree_sitter_rust::LANGUAGE.into(),
             tree_sitter_rust::TAGS_QUERY,
-            "",
+            RUST_CALLS,
             r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:use|mod|extern crate)\s+([\w:]+)",
         ),
         Id::Python => (
