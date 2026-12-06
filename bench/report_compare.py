@@ -2,7 +2,7 @@
 """Merge bench/results-compare/*.json (and per tool parts in bench/tmp) into docs/comparison-bench.md."""
 import glob, json, os
 
-ORDER = ["scant (daemon)", "scant (no index)", "ripgrep", "ugrep", "The Silver Searcher (ag)", "platinum searcher (pt)", "sift", "git grep (no index)", "GNU grep", "ack", "qgrep", "codesearch (csearch)", "tgrep (Microsoft)", "fast-grep (fgr)", "zoekt", "fastripgrep (frg)", "hypergrep", "ix (no shard)"]
+ORDER = ["scant (daemon)", "scant (cache)", "scant (no index)", "ripgrep", "ugrep", "The Silver Searcher (ag)", "platinum searcher (pt)", "sift", "git grep (no index)", "GNU grep", "ack", "qgrep", "codesearch (csearch)", "tgrep (Microsoft)", "fast-grep (fgr)", "zoekt", "fastripgrep (frg)", "hypergrep", "ix (no shard)"]
 
 def load():
     corpora = {}

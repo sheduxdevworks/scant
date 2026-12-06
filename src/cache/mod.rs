@@ -19,7 +19,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{self, AtomicUsize};
 use std::time::{SystemTime, UNIX_EPOCH};
-use store::{Base, Delta, DirRec, FileRec, Snapshot};
+use store::{Base, Delta, DirRec, FileRec, Probe, Snapshot};
 
 /// A record whose mtime is this close to the time it was taken is not trusted,
 /// because the file may change again within the same timestamp tick.
@@ -35,7 +35,9 @@ pub const FLAG_LARGE: u8 = Reason::Large as u8;
 /// SCANT_CACHE_TRACE=1 prints what the cache did to stderr.
 pub fn trace(msg: impl FnOnce() -> String) {
     if std::env::var_os("SCANT_CACHE_TRACE").is_some() {
-        eprintln!("scant cache: {}", msg());
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let t = START.get_or_init(std::time::Instant::now).elapsed();
+        eprintln!("scant cache: {} ({t:.1?})", msg());
     }
 }
 
@@ -182,7 +184,7 @@ fn combine(parts: impl Iterator<Item = ClassBits>, and: bool) -> Option<ClassBit
 /// Per filter class, one bit per file: may this file match the plan.
 /// None means every file may match.
 fn eval_base(
-    base: &Base,
+    base: &Probe,
     plan: &Plan,
     rows: &mut HashMap<(usize, usize), Vec<u64>>,
 ) -> Option<ClassBits> {
@@ -249,6 +251,12 @@ impl Known {
         self.size == st.size
             && self.mtime == st.mtime
             && self.mtime.saturating_add(FRESH_NS) < self.seen
+    }
+
+    /// The filter allows a match, or there is no filter. Such files are read
+    /// first, so a search that stops early rarely needs the others.
+    pub fn may_match(&self) -> bool {
+        !self.has_sig || self.allowed
     }
 
     /// The file is unchanged and its filter proves it cannot match.
@@ -426,12 +434,56 @@ impl View {
     }
 }
 
-/// Loads the cache of a root. None when there is no usable cache. The file
-/// list is as recorded: run a DirCheck and View::apply to bring it up to date.
-pub fn open(root: &Path, plan: Plan) -> Option<View> {
-    let view = load_view(root, plan)?;
-    view.base.touch(SystemTime::now());
-    Some(view)
+/// Where a search should look.
+pub enum Route {
+    /// Search the cached file list. Run a DirCheck and View::apply alongside
+    /// to bring it up to date.
+    Cache(Box<View>),
+    /// Walk the tree. rebuild says the cache is missing or unusable.
+    Walk { rebuild: bool },
+}
+
+/// True when the plan names a literal of at least 3 bytes that every match
+/// must contain, so the filters can rule files out.
+fn selective(plan: &Plan) -> bool {
+    match plan {
+        Plan::Any => false,
+        Plan::Lit(s) => s.len() >= 3,
+        Plan::And(parts) => parts.iter().any(selective),
+        Plan::Or(parts) => !parts.is_empty() && parts.iter().all(selective),
+    }
+}
+
+/// Picks the cache or a walk for one search. Only the fixed start of the cache
+/// and the filter rows the plan needs are read before the choice. A search
+/// that stops after a few hits walks when many files may match, because the
+/// walk finds those hits sooner.
+pub fn route(root: &Path, plan: Plan, early_stop: bool) -> Route {
+    let Some((root_abs, dir)) = std::path::absolute(root)
+        .ok()
+        .and_then(|abs| store_dir(&abs).map(|d| (abs, d)))
+    else {
+        return Route::Walk { rebuild: false };
+    };
+    let Some(probe) = Probe::open(&dir) else {
+        return Route::Walk { rebuild: true };
+    };
+    if !selective(&plan) {
+        return Route::Walk { rebuild: false };
+    }
+    let allowed = eval_base(&probe, &plan, &mut HashMap::new());
+    let count = allowed.as_ref().map_or(probe.n, |bits| {
+        bits.iter().flatten().map(|w| w.count_ones() as usize).sum()
+    });
+    if early_stop && count * 10 > probe.n {
+        return Route::Walk { rebuild: false };
+    }
+    trace(|| format!("{count} of {} files may match", probe.n));
+    probe.touch(SystemTime::now());
+    match probe.load(&root_abs) {
+        Some(base) => Route::Cache(Box::new(view_of(base, dir, root, root_abs, plan, allowed))),
+        None => Route::Walk { rebuild: true },
+    }
 }
 
 /// Base and delta merged, as they are on disk.
@@ -439,8 +491,19 @@ fn load_view(root: &Path, plan: Plan) -> Option<View> {
     let root_abs = std::path::absolute(root).ok()?;
     let dir = store_dir(&root_abs)?;
     let base = Base::load(&dir, &root_abs)?;
-    let delta = store::read_delta(&dir, base.built_at).unwrap_or_default();
     let allowed = eval_base(&base, &plan, &mut HashMap::new());
+    Some(view_of(base, dir, root, root_abs, plan, allowed))
+}
+
+fn view_of(
+    base: Base,
+    dir: PathBuf,
+    root: &Path,
+    root_abs: PathBuf,
+    plan: Plan,
+    allowed: Option<ClassBits>,
+) -> View {
+    let delta = store::read_delta(&dir, base.built_at).unwrap_or_default();
     let mut view = View {
         dead: vec![false; base.len()],
         dir,
@@ -461,14 +524,17 @@ fn load_view(root: &Path, plan: Plan) -> Option<View> {
         view.put_file(&rel, f);
     }
     view.dirty = false;
-    Some(view)
+    view
 }
 
 /// Checks folder mtimes and rule files. Any number of threads may call
 /// work, alongside other work, before finish collects the results.
 pub struct DirCheck<'a> {
     root: &'a Path,
-    dirs: Vec<(&'a str, u64, u64)>,
+    view: &'a View,
+    /// Built by the first thread that gets here, so a search that stops early
+    /// never pays for it.
+    dirs: std::sync::OnceLock<Vec<(&'a str, u64, u64)>>,
     base: &'a Base,
     next: AtomicUsize,
     next_rule: AtomicUsize,
@@ -656,7 +722,8 @@ impl<'a> DirCheck<'a> {
     pub fn new(view: &'a View) -> DirCheck<'a> {
         DirCheck {
             root: &view.root,
-            dirs: view.dir_list(),
+            view,
+            dirs: std::sync::OnceLock::new(),
             base: &view.base,
             next: AtomicUsize::new(0),
             next_rule: AtomicUsize::new(0),
@@ -675,11 +742,12 @@ impl<'a> DirCheck<'a> {
                 }
                 continue;
             }
+            let dirs = self.dirs.get_or_init(|| self.view.dir_list());
             let start = self.next.fetch_add(256, atomic::Ordering::Relaxed);
-            if start >= self.dirs.len() {
+            if start >= dirs.len() {
                 return changed;
             }
-            for &(rel, mtime, seen) in self.dirs.iter().skip(start).take(256) {
+            for &(rel, mtime, seen) in dirs.iter().skip(start).take(256) {
                 let now = fs::metadata(join(self.root, rel))
                     .ok()
                     .filter(fs::Metadata::is_dir)
@@ -692,7 +760,6 @@ impl<'a> DirCheck<'a> {
     }
 
     pub fn finish(self, parts: impl IntoIterator<Item = Vec<(String, Option<u64>)>>) -> DirReport {
-        self.work(); // in case no thread ran
         let changed: Vec<_> = parts.into_iter().flatten().collect();
         let ok = self.rules_same.into_inner() && changed.len() <= MAX_RELIST;
         DirReport(ok.then_some(changed))

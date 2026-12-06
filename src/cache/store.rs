@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 const BASE_MAGIC: &[u8; 8] = b"SCANTC01";
 const DELTA_MAGIC: &[u8; 8] = b"SCANTD01";
 pub const BASE_FILE: &str = "sig.bin";
+/// Fixed part at the start of a base: magic, length, file count, class table.
+const TOP: usize = 8 + 8 + 4 + CLASSES * 12;
 pub const DELTA_FILE: &str = "delta.bin";
 /// Class byte of a file that has no filter and is always read.
 pub const NO_SIG: u8 = u8::MAX;
@@ -49,11 +51,22 @@ pub struct Delta {
     pub files: Vec<(String, Option<FileRec>)>,
 }
 
-/// A loaded base. The header stays one buffer and its arrays are read in place.
-pub struct Base {
+/// The fixed start of a base: enough to evaluate a query plan over the
+/// filters without loading any paths.
+pub struct Probe {
     file: File,
     path: PathBuf,
-    buf: Vec<u8>,
+    prefix: u64,
+    pub n: usize,
+    /// Per class: number of files and file offset of its rows.
+    classes: [(u32, u64); CLASSES],
+}
+
+/// A loaded base. The header stays one buffer and its arrays are read in place.
+pub struct Base {
+    probe: Probe,
+    /// The whole file, mapped. Only the header part is used through it.
+    buf: Map,
     pub built_at: u64,
     rules: Vec<(PathBuf, u64)>,
     n: usize,
@@ -72,8 +85,6 @@ pub struct Base {
     slot: usize,
     groups: usize,
     group_n: usize,
-    /// Per class: number of files and file offset of its rows.
-    pub classes: [(u32, u64); CLASSES],
 }
 
 struct Out(Vec<u8>);
@@ -235,17 +246,20 @@ pub fn write_base(dir: &Path, snap: &Snapshot) -> io::Result<u64> {
         .collect();
     h.u32(starts.len() as u32);
     starts.iter().for_each(|&s| h.u32(s));
-    // Header is magic, its own length, the body above, then the class table.
-    let prefix = 8 + 8 + h.0.len() as u64 + (CLASSES as u64) * 12;
+    // Header: magic, header length, file count and the class table, all of
+    // fixed size so a probe can read them alone, then the body above.
+    let prefix = TOP as u64 + h.0.len() as u64;
+    let mut top = Out(Vec::with_capacity(TOP));
+    top.0.extend_from_slice(BASE_MAGIC);
+    top.u64(prefix);
+    top.u32(snap.files.len() as u32);
     let mut at = prefix;
     for (c, m) in members.iter().enumerate() {
-        h.u32(m.len() as u32);
-        h.u64(at);
+        top.u32(m.len() as u32);
+        top.u64(at);
         at += (m.len().div_ceil(64) << (MIN_BITS as usize + c)) as u64 * 8;
     }
-    let mut head = Vec::with_capacity(16 + h.0.len());
-    head.extend_from_slice(BASE_MAGIC);
-    head.extend_from_slice(&prefix.to_le_bytes());
+    let mut head = top.0;
     head.extend_from_slice(&h.0);
     // One class at a time, so only one class of rows is in memory at once.
     write_atomic(dir, BASE_FILE, |f| {
@@ -336,22 +350,50 @@ pub fn read_delta(dir: &Path, base_built_at: u64) -> Option<Delta> {
     Some(delta)
 }
 
-impl Base {
-    /// None when the file is missing, damaged, from another scant version or
-    /// another root.
-    pub fn load(dir: &Path, root: &Path) -> Option<Base> {
+impl Probe {
+    /// Reads the fixed start of a base. None when missing or damaged.
+    pub fn open(dir: &Path) -> Option<Probe> {
         let path = dir.join(BASE_FILE);
         let mut file = File::open(&path).ok()?;
-        let mut top = [0u8; 16];
+        let mut top = [0u8; TOP];
         io::Read::read_exact(&mut file, &mut top).ok()?;
-        if &top[..8] != BASE_MAGIC {
+        let mut r = In { buf: &top, pos: 0 };
+        if r.take(8)? != BASE_MAGIC {
             return None;
         }
-        let prefix = u64::from_le_bytes(top[8..].try_into().ok()?);
-        let body_len = usize::try_from(prefix.checked_sub(16)?).ok()?;
-        let mut buf = vec![0u8; body_len];
-        io::Read::read_exact(&mut file, &mut buf).ok()?;
-        let mut r = In { buf: &buf, pos: 0 };
+        let prefix = r.u64()?;
+        let n = r.u32()? as usize;
+        let mut classes = [(0u32, 0u64); CLASSES];
+        for c in &mut classes {
+            *c = (r.u32()?, r.u64()?);
+        }
+        let probe = Probe {
+            file,
+            path,
+            prefix,
+            n,
+            classes,
+        };
+        let len = probe.file.metadata().ok()?.len();
+        let rows_fit = (0..CLASSES).all(|c| {
+            let bytes = (probe.row_words(c) << (MIN_BITS as usize + c)) as u64 * 8;
+            probe.classes[c].1 >= prefix
+                && probe.classes[c]
+                    .1
+                    .checked_add(bytes)
+                    .is_some_and(|end| end <= len)
+        });
+        let counted = probe.classes.iter().map(|c| c.0 as usize).sum::<usize>() <= n;
+        (rows_fit && counted && prefix >= TOP as u64).then_some(probe)
+    }
+
+    /// Loads the rest of the base. None when it is damaged or of another root.
+    pub fn load(self, root: &Path) -> Option<Base> {
+        let buf = Map::new(&self.file, usize::try_from(self.prefix).ok()?)?;
+        let mut r = In {
+            buf: &buf,
+            pos: TOP,
+        };
         if r.str()? != env!("CARGO_PKG_VERSION") || Path::new(&r.str()?) != root {
             return None;
         }
@@ -389,13 +431,11 @@ impl Base {
         let group_n = r.u32()? as usize;
         let groups = r.pos;
         r.take(group_n * 4)?;
-        let mut classes = [(0u32, 0u64); CLASSES];
-        for c in &mut classes {
-            *c = (r.u32()?, r.u64()?);
+        if n != self.n {
+            return None;
         }
         let base = Base {
-            file,
-            path,
+            probe: self,
             buf,
             built_at,
             rules,
@@ -415,17 +455,63 @@ impl Base {
             slot,
             groups,
             group_n,
-            classes,
         };
-        let len = base.file.metadata().ok()?.len();
-        let rows_fit = (0..CLASSES).all(|c| {
-            let bytes = (base.row_words(c) << (MIN_BITS as usize + c)) as u64 * 8;
-            base.classes[c]
-                .1
-                .checked_add(bytes)
-                .is_some_and(|end| end <= len)
-        });
-        (rows_fit && base.consistent()).then_some(base)
+        base.consistent().then_some(base)
+    }
+
+    /// Words per row in a class.
+    pub fn row_words(&self, class: usize) -> usize {
+        (self.classes[class].0 as usize).div_ceil(64)
+    }
+
+    pub fn read_row(&self, class: usize, row: usize) -> io::Result<Vec<u64>> {
+        let words = self.row_words(class);
+        let mut buf = vec![0u8; words * 8];
+        let at = self.classes[class].1 + (row * words * 8) as u64;
+        read_exact_at(&self.file, &mut buf, at)?;
+        Ok(buf
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| u64::from_le_bytes(*c))
+            .collect())
+    }
+
+    /// Every filter of one class, by slot. Used only when the base is rewritten.
+    pub fn class_sigs(&self, class: usize) -> io::Result<Vec<Sig>> {
+        let bits = MIN_BITS + class as u32;
+        let words = self.row_words(class) * (1usize << bits);
+        let mut buf = vec![0u8; words * 8];
+        read_exact_at(&self.file, &mut buf, self.classes[class].1)?;
+        let rows: Vec<u64> = buf
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|c| u64::from_le_bytes(*c))
+            .collect();
+        Ok(sig::unslice(bits, self.classes[class].0 as usize, &rows))
+    }
+
+    /// Marks the base as recently used, for least recently used eviction.
+    pub fn touch(&self, now: std::time::SystemTime) {
+        let old = self
+            .file
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|m| now.duration_since(m).is_ok_and(|d| d.as_secs() > 60));
+        if old {
+            if let Ok(f) = File::options().append(true).open(&self.path) {
+                let _ = f.set_modified(now);
+            }
+        }
+    }
+}
+
+impl Base {
+    /// None when the file is missing, damaged, from another scant version or
+    /// another root.
+    pub fn load(dir: &Path, root: &Path) -> Option<Base> {
+        Probe::open(dir)?.load(root)
     }
 
     /// Offsets grow, string bounds stay inside their blob, classes and slots
@@ -437,7 +523,7 @@ impl Base {
         let classes_ok = (0..self.n).all(|i| {
             let c = self.class(i);
             c == NO_SIG
-                || (usize::from(c) < CLASSES && self.slot(i) < self.classes[usize::from(c)].0)
+                || (usize::from(c) < CLASSES && self.slot(i) < self.probe.classes[usize::from(c)].0)
         });
         let groups_ok = (0..self.group_n).all(|k| {
             let g = u32_at(&self.buf, self.groups, k) as usize;
@@ -543,51 +629,48 @@ impl Base {
         }
         Err(lo)
     }
+}
 
-    /// Words per row in a class.
-    pub fn row_words(&self, class: usize) -> usize {
-        (self.classes[class].0 as usize).div_ceil(64)
+/// A base keeps the probe it was loaded from, so a loaded base answers
+/// everything a probe does: row reads, filter classes, touch.
+impl std::ops::Deref for Base {
+    type Target = Probe;
+    fn deref(&self) -> &Probe {
+        &self.probe
     }
+}
 
-    pub fn read_row(&self, class: usize, row: usize) -> io::Result<Vec<u64>> {
-        let words = self.row_words(class);
-        let mut buf = vec![0u8; words * 8];
-        let at = self.classes[class].1 + (row * words * 8) as u64;
-        read_exact_at(&self.file, &mut buf, at)?;
-        Ok(buf
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .map(|c| u64::from_le_bytes(*c))
-            .collect())
-    }
+/// The start of a file, memory mapped where possible so only the pages a
+/// search touches are read, or read into memory otherwise.
+enum Map {
+    #[cfg(any(unix, windows))]
+    Mapped(memmap2::Mmap),
+    Read(Vec<u8>),
+}
 
-    /// Every filter of one class, by slot. Used only when the base is rewritten.
-    pub fn class_sigs(&self, class: usize) -> io::Result<Vec<Sig>> {
-        let bits = MIN_BITS + class as u32;
-        let words = self.row_words(class) * (1usize << bits);
-        let mut buf = vec![0u8; words * 8];
-        read_exact_at(&self.file, &mut buf, self.classes[class].1)?;
-        let rows: Vec<u64> = buf
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .map(|c| u64::from_le_bytes(*c))
-            .collect();
-        Ok(sig::unslice(bits, self.classes[class].0 as usize, &rows))
-    }
-
-    /// Marks the base as recently used, for least recently used eviction.
-    pub fn touch(&self, now: std::time::SystemTime) {
-        let old = self
-            .file
-            .metadata()
-            .and_then(|m| m.modified())
-            .is_ok_and(|m| now.duration_since(m).is_ok_and(|d| d.as_secs() > 60));
-        if old {
-            if let Ok(f) = File::options().append(true).open(&self.path) {
-                let _ = f.set_modified(now);
+impl Map {
+    fn new(file: &File, len: usize) -> Option<Map> {
+        #[cfg(any(unix, windows))]
+        {
+            // SAFETY: cache files are only ever replaced by rename, never
+            // changed in place, so the mapped bytes cannot change under us.
+            if let Ok(m) = unsafe { memmap2::MmapOptions::new().len(len).map(file) } {
+                return Some(Map::Mapped(m));
             }
+        }
+        let mut buf = vec![0u8; len];
+        read_exact_at(file, &mut buf, 0).ok()?;
+        Some(Map::Read(buf))
+    }
+}
+
+impl std::ops::Deref for Map {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            #[cfg(any(unix, windows))]
+            Map::Mapped(m) => m,
+            Map::Read(v) => v,
         }
     }
 }

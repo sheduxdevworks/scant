@@ -132,12 +132,15 @@ pub fn run(q: &Query) -> Result<Report, String> {
     }
     let index = IndexView::open(q);
     let cache_root = cache_root(q).filter(|_| index.is_none());
-    let view = cache_root
+    let route = cache_root
         .as_ref()
-        .and_then(|root| cache::open(root, plan::plan(&q.regex, q.case_insensitive)));
-    match view {
-        Some(view) => scan_cached(q, &matcher, view, cache_root),
-        None => walk_tree(q, &matcher, index, cache_root, None),
+        .map(|root| cache::route(root, plan::plan(&q.regex, q.case_insensitive), !q.exact));
+    match route {
+        Some(cache::Route::Cache(view)) => scan_cached(q, &matcher, *view, cache_root),
+        Some(cache::Route::Walk { rebuild: true }) => {
+            walk_tree(q, &matcher, index, cache_root, None)
+        }
+        _ => walk_tree(q, &matcher, index, None, None),
     }
 }
 
@@ -313,33 +316,40 @@ fn scan_cached(
     let report = {
         let groups = view.groups();
         let check = cache::DirCheck::new(&view);
-        let next = AtomicUsize::new(0);
+        let (next, next_rest) = (AtomicUsize::new(0), AtomicUsize::new(0));
         let changed: Vec<_> = std::thread::scope(|s| {
             let workers: Vec<_> = (0..threads)
                 .map(|_| {
-                    let (pass, groups, check, next, view) = (&pass, &groups, &check, &next, &view);
+                    let (pass, groups, check, view) = (&pass, &groups, &check, &view);
+                    let (next, next_rest) = (&next, &next_rest);
                     s.spawn(move || {
-                        let changed = check.work();
                         let mut signer = Signer::default();
-                        while let Some(g) = groups.get(next.fetch_add(1, Ordering::Relaxed)) {
-                            let files: Vec<Listed> = view
-                                .entries(g)
-                                .into_iter()
-                                .map(|e| Listed {
-                                    rel: e.rel,
-                                    name: e.name,
-                                    known: e.known,
-                                })
-                                .collect();
-                            if !pass.folder(
-                                &cache::Dir::open(&view.dir_path(g.dir)),
-                                &files,
-                                &mut signer,
-                            ) {
-                                break;
+                        // Files that may match go first, so a search that fills its
+                        // output early never looks at the ruled out ones.
+                        for (phase, next) in [(true, next), (false, next_rest)] {
+                            while let Some(g) = groups.get(next.fetch_add(1, Ordering::Relaxed)) {
+                                let files: Vec<Listed> = view
+                                    .entries(g)
+                                    .into_iter()
+                                    .filter(|e| e.known.may_match() == phase)
+                                    .map(|e| Listed {
+                                        rel: e.rel,
+                                        name: e.name,
+                                        known: e.known,
+                                    })
+                                    .collect();
+                                if files.is_empty() {
+                                    continue;
+                                }
+                                let dir = cache::Dir::open(&view.dir_path(g.dir));
+                                if !pass.folder(&dir, &files, &mut signer) {
+                                    // Output is full: the result is partial anyway,
+                                    // so the folder check can be skipped.
+                                    return Vec::new();
+                                }
                             }
                         }
-                        changed
+                        check.work()
                     })
                 })
                 .collect();
@@ -350,7 +360,12 @@ fn scan_cached(
         });
         check.finish(changed)
     };
-    let Some(added) = view.apply(report) else {
+    let stopped_early = pass.stopped.load(Ordering::Relaxed);
+    let added = if stopped_early {
+        Vec::new()
+    } else if let Some(added) = view.apply(report) {
+        added
+    } else {
         cache::trace(|| "outdated, walking instead".into());
         drop(pass);
         return walk_tree(

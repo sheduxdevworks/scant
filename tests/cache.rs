@@ -30,15 +30,12 @@ impl Tree {
         tree
     }
 
-    /// Moves every mtime an hour back, so records count as settled.
+    /// Moves every file mtime an hour back, so records count as settled.
+    /// Folders keep fresh mtimes, which only makes the cache relist them.
     fn age(&self) {
         let old = SystemTime::now() - Duration::from_secs(3600);
-        for p in walk(&self.dir) {
-            let f = fs::File::options()
-                .read(true)
-                .open(&p)
-                .or_else(|_| fs::File::open(&p))
-                .unwrap();
+        for p in walk(&self.dir).into_iter().filter(|p| p.is_file()) {
+            let f = fs::File::options().write(true).open(&p).unwrap();
             f.set_modified(old).unwrap();
         }
     }
