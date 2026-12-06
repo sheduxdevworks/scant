@@ -9,6 +9,7 @@
 * [Updates](updates.md)
 * [Benchmarks](benchmarks.md)
 * [Compared with other tools](comparison.md)
+* [Benchmark against other tools](comparison-bench.md)
 * [Platforms](platforms.md)
 * [FAQ](faq.md)
 * [Releasing](releasing.md)

@@ -1,5 +1,5 @@
 {
-  "corpus": "corpus-std",
+  "corpus": "rust-std",
   "files": 3610,
   "source_mb": 71.9,
   "runs": 5,

@@ -1,0 +1,281 @@
+{
+  "corpus": "cargo-registry",
+  "files": 154789,
+  "source_mb": 2870.3,
+  "runs": 3,
+  "builds": {
+    "scant (daemon)": {
+      "build_s": 9.8,
+      "index_mb": 98.7,
+      "note": ""
+    },
+    "tgrep (Microsoft)": {
+      "build_s": 23.1,
+      "index_mb": 1441.1,
+      "note": ""
+    },
+    "fast-grep (fgr)": {
+      "build_s": 137.2,
+      "index_mb": 6419.2,
+      "note": ""
+    }
+  },
+  "rows": [
+    {
+      "query": "literal, common",
+      "pattern": "async fn",
+      "tool": "scant (no index)",
+      "ms": 272.4,
+      "tokens": 537
+    },
+    {
+      "query": "literal, rare",
+      "pattern": "RUSTSEC",
+      "tool": "scant (no index)",
+      "ms": 232.3,
+      "tokens": 910
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "scant (no index)",
+      "ms": 260.1,
+      "tokens": 439
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "scant (no index)",
+      "ms": 248.0,
+      "tokens": 440
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "scant (no index)",
+      "ms": 261.1,
+      "tokens": 11
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "scant (no index)",
+      "ms": 294.1,
+      "tokens": 650
+    },
+    {
+      "query": "literal, common",
+      "pattern": "async fn",
+      "tool": "scant (daemon)",
+      "ms": 9.2,
+      "tokens": 572
+    },
+    {
+      "query": "literal, rare",
+      "pattern": "RUSTSEC",
+      "tool": "scant (daemon)",
+      "ms": 32.9,
+      "tokens": 998
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "scant (daemon)",
+      "ms": 5.4,
+      "tokens": 572
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "scant (daemon)",
+      "ms": 6.1,
+      "tokens": 521
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "scant (daemon)",
+      "ms": 3.5,
+      "tokens": 2
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "scant (daemon)",
+      "ms": 10.6,
+      "tokens": 774
+    },
+    {
+      "query": "literal, common",
+      "pattern": "async fn",
+      "tool": "tgrep (Microsoft)",
+      "ms": 268.8,
+      "tokens": 942464
+    },
+    {
+      "query": "literal, rare",
+      "pattern": "RUSTSEC",
+      "tool": "tgrep (Microsoft)",
+      "ms": 89.9,
+      "tokens": 7846
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "tgrep (Microsoft)",
+      "ms": 128.1,
+      "tokens": 78498
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "tgrep (Microsoft)",
+      "ms": 175.3,
+      "tokens": 63763
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "tgrep (Microsoft)",
+      "ms": 84.4,
+      "tokens": 0
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "tgrep (Microsoft)",
+      "ms": 332.2,
+      "tokens": 51525
+    },
+    {
+      "query": "literal, common",
+      "pattern": "async fn",
+      "tool": "fast-grep (fgr)",
+      "ms": 361.0,
+      "tokens": 980564
+    },
+    {
+      "query": "literal, rare",
+      "pattern": "RUSTSEC",
+      "tool": "fast-grep (fgr)",
+      "ms": 277.7,
+      "tokens": 8024
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "fast-grep (fgr)",
+      "ms": 308.9,
+      "tokens": 82025
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "fast-grep (fgr)",
+      "ms": 334.8,
+      "tokens": 67308
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "fast-grep (fgr)",
+      "ms": 254.2,
+      "tokens": 0
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "fast-grep (fgr)",
+      "ms": 321.8,
+      "tokens": 53531
+    },
+    {
+      "query": "literal, common",
+      "pattern": "async fn",
+      "tool": "ix (no shard)",
+      "ms": 2959.5,
+      "tokens": 990610
+    },
+    {
+      "query": "literal, rare",
+      "pattern": "RUSTSEC",
+      "tool": "ix (no shard)",
+      "ms": 2694.7,
+      "tokens": 6276
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "ix (no shard)",
+      "ms": 2798.0,
+      "tokens": 82929
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "ix (no shard)",
+      "ms": 2730.5,
+      "tokens": 68255
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "ix (no shard)",
+      "ms": 2699.5,
+      "tokens": 0
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "ix (no shard)",
+      "ms": 3265.7,
+      "tokens": 54050
+    },
+    {
+      "query": "literal, common",
+      "pattern": "",
+      "tool": "ripgrep",
+      "ms": 256.4,
+      "tokens": 980610
+    },
+    {
+      "query": "literal, rare",
+      "pattern": "",
+      "tool": "ripgrep",
+      "ms": 257.0,
+      "tokens": 8024
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "",
+      "tool": "ripgrep",
+      "ms": 248.0,
+      "tokens": 82025
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "",
+      "tool": "ripgrep",
+      "ms": 256.0,
+      "tokens": 67316
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "",
+      "tool": "ripgrep",
+      "ms": 241.5,
+      "tokens": 0
+    },
+    {
+      "query": "regex",
+      "pattern": "",
+      "tool": "ripgrep",
+      "ms": 268.7,
+      "tokens": 53532
+    }
+  ],
+  "notes": {
+    "fastripgrep (frg)": "killed at the 6 GB memory limit while indexing",
+    "hypergrep": "killed at the 6 GB memory limit on the first search"
+  }
+}

@@ -21,20 +21,38 @@ GNU grep was about 12 to 15 times slower than both on the 2.8 GB tree (3.2 to 3.
 
 ## Indexed code search tools
 
-These tools use a trigram or similar index to speed up search. The facts below are from their public documentation. None were benchmarked for this page, so there are no speed claims against them.
+These tools use a trigram or similar index. They were installed and measured on the same two folders as scant. Full tables, method and caveats are in [Benchmark against other code search tools](comparison-bench.md).
+
+On the 2.8 GB, 155k file cargo registry.
+
+| Tool | Index build | Index size | Typical search | Notes |
+|---|---|---|---|---|
+| scant with daemon | 10 s | 99 MB (3.4 percent) | 3 to 33 ms | daemon was running |
+| microsoft/tgrep | 23 s | 1,441 MB (50 percent) | 84 to 332 ms | its serve mode was not started |
+| fast-grep (fgr) | 137 s | 6,419 MB (224 percent) | 254 to 361 ms | its daemon was not started |
+| ix | no shard built | none | 2.7 to 3.3 s | plain scan here |
+| fastripgrep (frg) | killed at 6 GB memory | | | may finish with more memory |
+| hypergrep | killed at 6 GB memory | | | may finish with more memory |
+
+What this shows. Against the others scant has the smallest index by a wide margin and the shortest searches, but part of the search gap is the daemon, because the others were not run in their resident modes. The index size and build time numbers do not depend on that. Their output on a broad query is the full match list (about 940,000 to 990,000 tokens for the broadest query), scant prints about 570.
+
+On the 47 MB Rust standard library, tgrep (4 to 10 ms) and fgr (7 to 9 ms) are close to scant with the daemon (2 to 6 ms), and they all beat ripgrep (10 to 14 ms). On a small tree the index tools differ by a few milliseconds and the output size is the bigger difference.
+
+Descriptions from each project's own documentation.
 
 | Tool | What it says it does |
 |---|---|
-| microsoft/tgrep | Rust, trigram index, serve daemon. Reports large speedups on big repositories and a loss to ripgrep on one Kubernetes run |
+| microsoft/tgrep | Rust, trigram index, serve daemon |
 | hypergrep | Rust, trigram index, daemon, symbol and call graph output, aimed at agents |
-| fast-grep-rust | Rust, trigram postings with Roaring bitmaps and memory mapping |
-| fff | Rust, resident process, file watcher, frecency ranking, MCP server |
+| fast-grep-rust | Rust, sparse n-gram index, delta updates, daemon, integration guides for agents |
+| fastripgrep | Rust, sparse n-gram index, agent mode with JSON output |
+| ix | Rust, sparse trigram index, ixd service |
 | Zoekt, Sourcegraph | Go, trigram index with content stored, shards about three times the corpus size |
 
 ## What is actually different about scant
 
 1. **The output is designed for a context window.** Budget in tokens, definition first ranking, trimmed lines, a footer that tells the agent what to do next.
-2. **The index is small.** No content, no positions. 3 to 5 percent of source size, against about 3x for Zoekt.
+2. **The index is small.** No content, no positions. 3.4 percent of source on the 2.8 GB tree, measured, against 50 percent for tgrep and 224 percent for fgr in the same test. Zoekt is documented at about 3x.
 3. **The index cannot hide a match.** Changed, new, unreadable and very recent files are always scanned, and the daemon reconciles with the disk at start. There is a test for edits made while no daemon ran.
 4. **Install is one command, on every platform.** Static binaries for Linux, macOS and Windows, checksum verified. The agent skill is inside the binary.
 5. **It degrades safely.** No daemon means the index file alone, no index means a normal search, a lost watcher event means a normal search.

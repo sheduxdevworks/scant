@@ -29,7 +29,7 @@ jobs:
           cp -r site/* _site/
           cp docs/assets/*.svg _site/assets/
           cp install.sh install.ps1 llms.txt _site/
-          cat README.md docs/README.md docs/install.md docs/usage.md docs/agents.md docs/updates.md docs/index-and-daemon.md docs/how-it-works.md docs/comparison.md docs/faq.md > _site/llms-full.txt
+          cat README.md docs/README.md docs/install.md docs/usage.md docs/agents.md docs/updates.md docs/index-and-daemon.md docs/how-it-works.md docs/comparison.md docs/comparison-bench.md docs/faq.md > _site/llms-full.txt
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
