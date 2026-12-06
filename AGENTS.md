@@ -28,6 +28,10 @@ All of these must pass before a change is done. CI runs them on Linux, macOS and
 * `src/mcp.rs` MCP server over stdin and stdout
 * `src/skill.rs` the embedded agent skill (`skill/scant/SKILL.md`)
 
+## Scope
+
+scant is feature complete at 0.2.0. The feature set is search with capped output, the index and daemon, the automatic cache, the code structure commands and the MCP server. Do not add flags, commands, languages or integrations. Work that is welcome is bug fixes, code quality (simpler code, deslop-please clean, tests) and making it faster or lighter.
+
 ## Rules that must not break
 1. The index path never causes a false negative. New, changed, unreadable and very recent files are always scanned directly.
 2. `-c`, `-l` and `--all` results equal `--no-index` results.
