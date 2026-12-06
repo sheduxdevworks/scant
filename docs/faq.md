@@ -1,5 +1,30 @@
 # FAQ
 
+## In short
+
+* **Faster than ripgrep?** Yes with the index and daemon, equal without.
+* **Needs a daemon?** No. It is optional and makes searches a few milliseconds.
+* **Can it miss a match?** No. Changed, new and unreadable files are always searched.
+* **Sends data anywhere?** No. Loopback only.
+* **How big is the index?** About 3 percent of the source.
+* **Free?** Yes, MIT.
+
+## Are there not already tools for this
+
+Yes, many. ripgrep, ugrep, qgrep, codesearch, zoekt and newer Rust tools such as tgrep and fast-grep are fast, and some even target agents. They are measured side by side in [Benchmark against other tools](comparison-bench.md). scant exists for a different reason. Every one of them still prints the full match list, so a broad query on a big repo puts a million tokens into the context of an agent. scant is fast, and it also caps, ranks and trims what it prints so the context window stays small.
+
+## Did you build it for fun or because nothing solved the problem
+
+Because nothing solved the context blowup. Search speed was already good. The cost was output size, which makes an agent slower, more expensive and worse at the task. That gap is the reason for the output budget, the definition first ranking and the footer that tells the agent what to do next.
+
+## Is it just grep with a limit
+
+No. The limit is the visible part. Under it there is a trigram index with a small on disk format, a watcher daemon that keeps the index fresh, a regex planner that turns patterns into literal lookups, and a rule that an index can never hide a match.
+
+## Why not use qgrep, which is also fast
+
+qgrep is a good tool and the closest rival in the benchmarks. It needs no daemon. Its index stores compressed file contents, so it is about five times larger than scant's, and like the others it prints every match. Pick it if you want no resident process and do not mind the index size and the output size.
+
 ## Is it really faster than ripgrep
 
 Not without the index. They use the same engine and tie, which the benchmarks show. With the index and the daemon, scant skips almost every file, so a search takes a few milliseconds instead of hundreds. On a small tree there is no gain in time, only in output size.
