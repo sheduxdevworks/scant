@@ -116,10 +116,12 @@ fn random_queries_match_a_plain_scan() {
         seed ^= seed << 17;
         seed % n
     };
+    // k, s and their Unicode case folds (Kelvin sign, long s) on purpose.
+    let letters: Vec<char> = "abcdekKsSx_\u{212A}\u{17F}".chars().collect();
     let word = |next: &mut dyn FnMut(u64) -> u64| -> String {
         let len = 3 + next(5);
         (0..len)
-            .map(|_| b"abcdekKsSx_"[next(11) as usize] as char)
+            .map(|_| letters[next(letters.len() as u64) as usize])
             .collect()
     };
     for i in 0..120 {
@@ -145,7 +147,7 @@ fn random_queries_match_a_plain_scan() {
             };
             let pattern = match q % 6 {
                 3 => format!("{}|{}", w, word(&mut next)),
-                4 => format!("{}[a-e]", &w[..2]),
+                4 => format!("{}[a-e]", w.chars().take(2).collect::<String>()),
                 5 => w.to_uppercase(),
                 _ => w,
             };
