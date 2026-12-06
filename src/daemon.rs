@@ -21,6 +21,8 @@ use std::time::{Duration, Instant};
 
 const IDLE_EXIT: Duration = Duration::from_secs(30 * 60);
 const REBUILD_AFTER_DIRTY: usize = 2000;
+/// Without a file watcher, compare the disk with the index every this many 2 second ticks.
+const POLL_EVERY_TICKS: u32 = 7;
 const MAX_NEW_DIR_FILES: usize = 20_000;
 const IO_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -187,10 +189,17 @@ pub fn serve(root: &Path) -> Result<(), String> {
         invalid: false,
         last_used: Instant::now(),
     }));
-    let _watcher = watch(&root, &state)?;
+    // Without a watcher (OS limit, unsupported filesystem) the daemon polls the disk instead.
+    let watcher = if std::env::var_os("SCANT_NO_WATCH").is_some() {
+        None
+    } else {
+        watch(&root, &state).ok()
+    };
+    let polling = watcher.is_none();
     write_endpoint(&root, port, &token)?;
     let (upkeep_state, upkeep_root) = (Arc::clone(&state), root.clone());
-    std::thread::spawn(move || upkeep(&upkeep_state, &upkeep_root));
+    std::thread::spawn(move || upkeep(&upkeep_state, &upkeep_root, polling));
+    let _keep_alive = &watcher;
     for conn in listener.incoming().flatten() {
         let (state, root, token) = (Arc::clone(&state), root.clone(), Arc::clone(&token));
         std::thread::spawn(move || handle(conn, &state, &root, &token));
@@ -330,9 +339,16 @@ fn mark(st: &mut State, root: &Path, path: &Path) {
 }
 
 /// Idle exit and rebuilds.
-fn upkeep(state: &Shared, root: &Path) {
+fn upkeep(state: &Shared, root: &Path, polling: bool) {
+    let mut tick = 0u32;
     loop {
         std::thread::sleep(Duration::from_secs(2));
+        tick = tick.wrapping_add(1);
+        if polling && tick.is_multiple_of(POLL_EVERY_TICKS) {
+            let mut st = lock(state);
+            let stale = st.index.stale_paths();
+            st.dirty.extend(stale);
+        }
         let (idle, needs_rebuild) = {
             let mut st = lock(state);
             let needs = st.invalid || st.dirty.len() > REBUILD_AFTER_DIRTY;

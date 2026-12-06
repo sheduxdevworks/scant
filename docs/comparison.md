@@ -10,7 +10,8 @@ This page says where scant is better, where it is the same, and where another to
 | Speed with index and daemon (measured) | no index mode | 3 to 51 ms on the same tree |
 | Output size on a broad query (measured) | 1,312,505 tokens | 638 tokens |
 | Output control | prints everything | caps, budget, ranking, footer |
-| PCRE2, multiline, replace, context lines, compressed files, JSON output | yes | no |
+| PCRE2 style lookaround (`-P`), multiline (`-U`), replace (`-r`), context lines, JSON output | yes | yes |
+| Compressed files (`-z`), encodings, preprocessors | yes | no |
 | Agent skill included | no | yes, inside the binary |
 
 Choose ripgrep when you need its extra features or when you search a small tree once. Choose scant when the reader is a model, or when you search a big tree repeatedly.
@@ -64,7 +65,7 @@ Descriptions from each project's own documentation.
 
 ## Honest weak points
 
-* Version 0.x. Flags may change.
-* Fewer search features than ripgrep.
-* The daemon is per root, and uses a file watcher, which has OS limits on very large trees.
+* Version 0.x. Flags may change. Changes that break a flag are listed in the changelog and only happen in a minor version until 1.0.
+* ripgrep still has more options: searching inside compressed files, other text encodings and preprocessors are missing. Everything an agent normally needs is there.
+* The daemon is per root. If the OS file watcher is not available or its limit is hit, the daemon does not stop. It compares the disk with the index every 14 seconds instead, so a very fresh edit can wait that long, and files modified in the last 2 seconds are always searched directly.
 * On a small tree there is nothing to gain over ripgrep except the output rules.
