@@ -59,13 +59,31 @@ details p{color:var(--mut);margin:10px 0 0}
 footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--mut);font-size:14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
 @media (max-width:760px){.stats{grid-template-columns:1fr 1fr}.stat:nth-child(2){border-right:0}.stat:nth-child(-n+2){border-bottom:1px solid var(--line)}.grid{grid-template-columns:1fr}nav{gap:14px}nav a:nth-child(2),nav a:nth-child(3){display:none}.hero{padding-top:56px}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.star{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:3px 12px;color:var(--fg)}
+.count:empty{display:none}
+.star .count{color:var(--mut);border-left:1px solid var(--line);padding-left:8px}
+.cta-row{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:22px}
+.btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:8px;padding:9px 16px;text-decoration:none;font-size:14.5px;background:var(--bg)}
+.btn:hover{border-color:var(--mut)}
+.btn.primary{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.trust{display:flex;gap:10px 22px;justify-content:center;flex-wrap:wrap;margin-top:22px;font-size:13.5px;color:var(--mut)}
+.trust span::before{content:"\2713";color:var(--acc);margin-right:6px;font-weight:700}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;counter-reset:s}
+.step{border:1px solid var(--line);border-radius:var(--radius);padding:18px;background:var(--card)}
+.step::before{counter-increment:s;content:counter(s);display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--fg);color:var(--bg);font-size:13px;font-weight:600;margin-bottom:10px}
+.step b{display:block;margin-bottom:4px}
+.step code{display:block;margin-top:8px;font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--mut);overflow-x:auto;white-space:nowrap}
+.prompt{position:relative}
+.prompt .copy{position:absolute;top:10px;right:10px}
+.prompt pre{white-space:pre-wrap;padding-right:90px}
+@media (max-width:760px){.steps{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
 <div class="wrap">
 <header>
   <a class="brand" href="#top"><img src="assets/logo.svg" alt="">scant</a>
-  <nav><a href="https://github.com/sheduxdevworks/scant/tree/master/docs">Docs</a><a href="#benchmarks">Benchmarks</a><a href="#compare">Compare</a><a href="https://github.com/sheduxdevworks/scant">GitHub</a></nav>
+  <nav><a href="https://github.com/sheduxdevworks/scant/tree/master/docs">Docs</a><a href="#benchmarks">Benchmarks</a><a href="#compare">Compare</a><a class="star" href="https://github.com/sheduxdevworks/scant" aria-label="Star scant on GitHub">&#9733; Star <span id="stars-nav" class="count"></span></a></nav>
 </header>
 
 <main id="top">
@@ -83,6 +101,8 @@ footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--mut);fon
     </div>
     <div class="cmd"><code id="cmd">curl -fsSL https://sheduxdevworks.github.io/scant/install.sh | sh</code><button class="copy" id="copy">Copy</button></div>
   </div>
+  <div class="cta-row"><a class="btn primary" href="#quickstart">Get started in 30 seconds</a><a class="btn" href="https://github.com/sheduxdevworks/scant">&#9733; Star on GitHub <span id="stars-hero" class="count" style="color:var(--mut)"></span></a></div>
+  <div class="trust"><span>Checksum verified</span><span>MIT licensed</span><span>No telemetry</span><span>Nothing installed without your yes</span></div>
   <p class="note" id="note">Static binary, SHA256 verified. Then run <code>scant --install-skill</code> to teach your agent.</p>
 </div>
 
@@ -92,6 +112,16 @@ footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--mut);fon
   <div class="stat"><b>3%</b><span>index size, no content stored</span></div>
   <div class="stat"><b>1</b><span>command to install, any OS</span></div>
 </div>
+
+<section id="quickstart">
+  <h2>Up and running in three steps</h2>
+  <p class="sub">No account, no config, no repository to clone.</p>
+  <div class="steps">
+    <div class="step"><b>Install</b>One command, checksum verified.<code>curl -fsSL https://sheduxdevworks.github.io/scant/install.sh | sh</code></div>
+    <div class="step"><b>Teach your agent</b>Writes the 40 line skill for Claude Code.<code>scant --install-skill</code></div>
+    <div class="step"><b>Search</b>Small, ranked, capped output.<code>scant "fn main" .</code></div>
+  </div>
+</section>
 
 <section id="demo">
   <h2>What an agent sees</h2>
@@ -104,6 +134,28 @@ vendor/wasip3-0.7.0+wasi-0.3.0/src/imports.rs
 1956:unsafe impl Send for ParamsLower {}
 2130:unsafe impl Send for ParamsLower {}
   +22 more</pre>
+</section>
+
+<section id="agents">
+  <h2>Or just tell your agent</h2>
+  <p class="sub">Paste this into Claude Code, Codex, Cursor, Gemini CLI or any agent that can run shell commands. It installs scant and sets itself up.</p>
+  <div class="prompt">
+<pre id="agent-prompt">Install scant, a code search CLI, and use it for every code or text search from now on.
+
+1. Run scant --version. If it is missing, install it.
+   - macOS or Linux: curl -fsSL https://sheduxdevworks.github.io/scant/install.sh | sh
+   - Windows PowerShell: irm https://sheduxdevworks.github.io/scant/install.ps1 | iex
+   - Rust users: cargo binstall scant
+   Make sure the install folder is on PATH, then run scant --version again.
+2. Teach yourself to use it.
+   - Claude Code: run scant --install-skill.
+   - Any other agent: run scant --print-skill and add the output to my rules file (AGENTS.md, CLAUDE.md, .cursorrules or your system prompt).
+3. From now on use scant "pattern" [path] instead of grep or rg. Use -c for counts, -l for file names, -t rust or -g '*.ts' to narrow, -C 3 for context, --json when you need to parse the result. Read the footer, it tells you what was cut.
+4. If my repository has more than 20,000 files, run once in its root: scant --build-index=. &amp;&amp; scant --daemon=.
+5. Check it works by running scant "fn main" . or any pattern that exists here, and tell me what you did and what the result was.</pre>
+    <button class="copy" id="copy-prompt">Copy</button>
+  </div>
+  <p class="note">Machine readable docs for agents, <a href="llms.txt">llms.txt</a> and <a href="llms-full.txt">llms-full.txt</a>.</p>
 </section>
 
 <section id="benchmarks">
@@ -175,6 +227,19 @@ vendor/wasip3-0.7.0+wasi-0.3.0/src/imports.rs
       var c=cmds[t.dataset.tab];cmd.textContent=c[0];note.textContent=c[1];
     });
   });
+  var cp=document.getElementById("copy-prompt");
+  cp.addEventListener("click",function(){
+    var text=document.getElementById("agent-prompt").textContent;
+    var done=function(){cp.textContent="Copied";setTimeout(function(){cp.textContent="Copy"},1400)};
+    if(navigator.clipboard){navigator.clipboard.writeText(text).then(done,function(){})}
+  });
+  var fmt=function(n){return n>=1000?(n/1000).toFixed(n>=10000?0:1)+"k":String(n)};
+  var setStars=function(n){["stars-nav","stars-hero"].forEach(function(id){var e=document.getElementById(id);if(e)e.textContent=n>0?fmt(n):""})};
+  try{
+    var cached=sessionStorage.getItem("scant-stars");
+    if(cached){setStars(+cached)}
+    else{fetch("https://api.github.com/repos/sheduxdevworks/scant").then(function(r){return r.json()}).then(function(d){if(typeof d.stargazers_count==="number"){sessionStorage.setItem("scant-stars",d.stargazers_count);setStars(d.stargazers_count)}}).catch(function(){})}
+  }catch(e){}
   copy.addEventListener("click",function(){
     var done=function(){copy.textContent="Copied";setTimeout(function(){copy.textContent="Copy"},1400)};
     if(navigator.clipboard){navigator.clipboard.writeText(cmd.textContent).then(done,function(){})}
