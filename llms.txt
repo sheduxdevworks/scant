@@ -16,5 +16,5 @@ Install on macOS or Linux with `curl -fsSL https://sheduxdevworks.github.io/scan
 - [FAQ](https://github.com/sheduxdevworks/scant/blob/master/docs/faq.md)
 
 ## Optional
-- [Design notes](https://github.com/sheduxdevworks/scant/blob/master/DESIGN.md)
+- [Design notes](https://github.com/sheduxdevworks/scant/blob/master/docs/design.md)
 - [Full docs in one file](https://sheduxdevworks.github.io/scant/llms-full.txt)

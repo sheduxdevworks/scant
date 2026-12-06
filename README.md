@@ -204,7 +204,7 @@ See [docs/platforms.md](docs/platforms.md) for what each CI job proves.
 
 ## Contributing
 
-Issues and pull requests are welcome. Run `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` first. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Issues and pull requests are welcome. Run `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` first. See [CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## License
 

@@ -1,2 +1,4 @@
 target/
 _site/
+# Promo video workspace (Remotion). Local only, holds node_modules, renders and an .env.
+promo/
