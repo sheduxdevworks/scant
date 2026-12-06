@@ -44,7 +44,7 @@ qgrep is a good tool and the closest rival in the benchmarks. It needs no daemon
 
 ## Is it really faster than ripgrep
 
-Not without the index. They use the same engine and tie, which the benchmarks show. With the index and the daemon, scant skips almost every file, so a search takes a few milliseconds instead of hundreds. On a small tree there is no gain in time, only in output size.
+For broad queries, yes, even without the index. scant stops reading once its output is full, so a query like `fn` on a 2.8 GB tree took 8 ms against 410 ms for ripgrep (median of warm runs, ripgrep output sent to /dev/null). For a query that matches few or no files every tool has to read every byte, and there scant ties with ripgrep without the index (276 ms against 320 ms) and wins only with the index and daemon. Counts and file lists (`-c`, `-l`) and `--all` always read everything.
 
 ## Can the index miss a match
 

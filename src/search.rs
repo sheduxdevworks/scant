@@ -124,24 +124,40 @@ pub fn run(q: &Query) -> Result<Report, String> {
     let walker = walk::parallel(&q.walk)?;
     let (tx, rx) = mpsc::channel();
     let seen = AtomicUsize::new(0);
+    // Same early stop as the daemon path: once the caps are comfortably full, stop walking.
+    let hits = AtomicUsize::new(0);
+    let stopped = std::sync::atomic::AtomicBool::new(false);
+    let enough = if q.exact {
+        usize::MAX
+    } else {
+        q.limits.max.saturating_mul(2)
+    };
     walker.run(|| {
         let tx = tx.clone();
-        let seen = &seen;
+        let (seen, hits, stopped) = (&seen, &hits, &stopped);
         let matcher = Arc::clone(&matcher);
         let show = &q.show;
         let view = Arc::clone(&view);
         Box::new(move |entry| {
+            if hits.load(Ordering::Relaxed) >= enough {
+                stopped.store(true, Ordering::Relaxed);
+                return WalkState::Quit;
+            }
             if let Ok(e) = entry {
                 if e.file_type().is_some_and(|t| t.is_file()) {
                     seen.fetch_add(1, Ordering::Relaxed);
-                    let _ = tx.send(scan(
+                    let outcome = scan(
                         e.path(),
                         e.path(),
                         &matcher,
                         &limits,
                         show,
                         view.as_ref().as_ref(),
-                    ));
+                    );
+                    if let Scan::Found(f) = &outcome {
+                        hits.fetch_add(f.count.min(limits.per_file), Ordering::Relaxed);
+                    }
+                    let _ = tx.send(outcome);
                 }
             }
             WalkState::Continue
@@ -149,6 +165,7 @@ pub fn run(q: &Query) -> Result<Report, String> {
     });
     drop(tx);
     let mut report = finish(rx);
+    report.partial = stopped.load(Ordering::Relaxed);
     report.suggest_index =
         view.is_none() && q.use_index && seen.load(Ordering::Relaxed) > BIG_TREE_FILES;
     Ok(report)
