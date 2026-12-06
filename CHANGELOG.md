@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+* Tests. 150 random queries (literals, case, word bounds, classes, alternations, the Kelvin sign and long s letters) must give the same files through the cache and the index as through a plain scan. Method and path calls are checked in all 12 languages.
+
 * `scant --install-hook` makes Claude Code use scant for every search. It adds a PreToolUse hook that turns away file searches with grep, rg, ag, ack or git grep, and the built-in Grep tool, and tells the agent the scant command to run instead. grep on another command's output still runs. `--uninstall-hook` removes it, and the installers take `SCANT_HOOK=1`. See docs/agents.md.
 
 * The agent integrations (skill, MCP server, hook) moved to src/agent/.
