@@ -49,7 +49,6 @@ pub fn decide(input: &Value, scant: &str) -> Option<String> {
 #[derive(Debug, Default)]
 struct Found {
     args: Vec<String>,
-    notes: Vec<&'static str>,
 }
 
 impl Found {
@@ -60,10 +59,6 @@ impl Found {
             "Use scant for file search here, grep and rg are blocked by the scant hook. Run this instead:\n\n    {}\n\n",
             cmd.join(" ")
         );
-        for note in &self.notes {
-            text.push_str(note);
-            text.push('\n');
-        }
         text.push_str(
             "scant prints capped, grouped matches. -l lists files, -c counts, -A/-B/-C add context, \
              -g GLOB and -t TYPE filter, --all removes the caps. --def NAME and --callers NAME find \
@@ -202,7 +197,6 @@ struct Search {
 
 fn parse(tool: Tool, args: &[String], from: Search, cwd: &Path) -> Option<Found> {
     let Search { piped, xargs } = from;
-    let mut found = Found::default();
     let mut flags: Vec<String> = Vec::new();
     let mut patterns: Vec<String> = Vec::new();
     let mut positional: Vec<String> = Vec::new();
@@ -212,11 +206,6 @@ fn parse(tool: Tool, args: &[String], from: Search, cwd: &Path) -> Option<Found>
         Tool::Grep("fgrep") => Syntax::Fixed,
         Tool::Grep("grep") | Tool::GitGrep => Syntax::Basic,
         _ => Syntax::Extended,
-    };
-    let mut note = |n: &'static str| {
-        if !found.notes.contains(&n) {
-            found.notes.push(n);
-        }
     };
     let mut i = 0;
     let mut only_positional = false;
@@ -286,9 +275,8 @@ fn parse(tool: Tool, args: &[String], from: Search, cwd: &Path) -> Option<Found>
                 "hidden" => flags.push("--hidden".into()),
                 "no-ignore" => flags.push("--no-ignore".into()),
                 "recursive" | "dereference-recursive" => recursive = true,
-                "invert-match" => note(NO_INVERT),
-                "files-without-match" => note(NO_WITHOUT),
-                "line-regexp" => note(NO_LINE),
+                // No scant equivalent, so grep may do it.
+                "invert-match" | "files-without-match" | "line-regexp" => return None,
                 _ => {}
             }
             continue;
@@ -356,9 +344,7 @@ fn parse(tool: Tool, args: &[String], from: Search, cwd: &Path) -> Option<Found>
                     }
                 }
                 ('.', Tool::Rg) => flags.push("--hidden".into()),
-                ('v', _) => note(NO_INVERT),
-                ('L', _) => note(NO_WITHOUT),
-                ('x', _) => note(NO_LINE),
+                ('v' | 'L' | 'x', _) => return None,
                 _ => {}
             }
         }
@@ -388,20 +374,14 @@ fn parse(tool: Tool, args: &[String], from: Search, cwd: &Path) -> Option<Found>
     if syntax == Syntax::Fixed && patterns.len() == 1 {
         flags.push("-F".into());
     }
-    found.args = flags;
+    let mut args = flags;
     if pattern.starts_with('-') {
-        found.args.push("--".into());
+        args.push("--".into());
     }
-    found.args.push(pattern);
-    found
-        .args
-        .extend(positional.into_iter().filter(|p| p != "."));
-    Some(found)
+    args.push(pattern);
+    args.extend(positional.into_iter().filter(|p| p != "."));
+    Some(Found { args })
 }
-
-const NO_INVERT: &str = "scant has no -v. Run scant, then filter its output with | grep -v.";
-const NO_WITHOUT: &str = "scant has no -L. List matching files with -l and compare.";
-const NO_LINE: &str = "scant has no -x. Anchor the pattern with ^ and $ instead.";
 
 /// One regex for all patterns, in the syntax scant reads.
 fn join_patterns(patterns: &[String], syntax: &Syntax) -> String {
@@ -489,10 +469,7 @@ fn from_grep_tool(input: &serde_json::Map<String, Value>) -> Found {
     {
         args.push(p.into());
     }
-    Found {
-        args,
-        notes: Vec::new(),
-    }
+    Found { args }
 }
 
 fn base(word: &str) -> &str {
@@ -704,7 +681,6 @@ mod tests {
             bash("if grep -q TODO main.rs; then echo y; fi").as_deref(),
             Some("scant TODO main.rs")
         );
-        assert!(bash("grep -rv foo .").is_some());
     }
 
     #[test]
@@ -722,6 +698,8 @@ mod tests {
             "echo grep foo src",
             "cat a | grep -c x",
             "scant foo src",
+            "grep -rv foo .",
+            "grep -rLx foo src",
         ] {
             assert_eq!(bash(cmd), None, "{cmd}");
         }

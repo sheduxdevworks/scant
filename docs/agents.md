@@ -46,7 +46,7 @@ Before each call the hook reads the command and decides.
 * grep on another command's output runs as before, such as `cargo test | grep FAIL` or `ls | rg foo`. So does grep on standard input, `--help`, `--version`, `rg --files` and `git grep` on an older revision.
 * Anything the hook cannot read is let through, so a broken hook never stops the agent.
 
-The check takes about a millisecond. `SCANT_HOOK=off` in the environment turns it off without uninstalling it.
+One check takes about 1.5 ms on Linux, starting the process included. To turn it off for a while without uninstalling it, start Claude Code with `SCANT_HOOK=off` in its environment. Setting it inside a command does nothing, because the hook runs before the command.
 
 Other agents have no hook API that scant can rely on yet, so for them the skill or the rules file is the way.
 

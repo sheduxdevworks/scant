@@ -2,7 +2,7 @@
 
 > Code search CLI for AI agents. Prints a small, ranked, capped result instead of every match. Optional index and background daemon give millisecond searches on huge trees. One static binary for Linux, macOS and Windows. MIT.
 
-Install on macOS or Linux with `curl -fsSL https://sheduxdevworks.github.io/scant/install.sh | sh`, on Windows with `irm https://sheduxdevworks.github.io/scant/install.ps1 | iex`, or with `cargo binstall scant`. Then run `scant --install-skill`.
+Install on macOS or Linux with `curl -fsSL https://sheduxdevworks.github.io/scant/install.sh | sh`, on Windows with `irm https://sheduxdevworks.github.io/scant/install.ps1 | iex`, or with `cargo binstall scant`. Then run `scant --install-skill`, and `scant --install-hook` so Claude Code sends every grep and rg search to scant.
 
 ## Docs
 - [Introduction](https://github.com/sheduxdevworks/scant/blob/master/docs/README.md): what scant is and why
