@@ -34,6 +34,7 @@ pub struct Show {
 }
 
 /// Fully resolved search request. The CLI layer turns user flags into this.
+#[derive(Clone)]
 pub struct Query {
     pub regex: String,
     pub case_insensitive: bool,

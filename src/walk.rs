@@ -2,6 +2,7 @@ use crate::noise;
 use ignore::{overrides::OverrideBuilder, types::TypesBuilder, WalkBuilder, WalkParallel};
 use std::path::{Path, PathBuf};
 
+#[derive(Clone)]
 pub struct WalkSpec {
     pub roots: Vec<PathBuf>,
     pub globs: Vec<String>,

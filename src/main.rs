@@ -1,8 +1,10 @@
 mod cache;
 mod cli;
 mod daemon;
+mod graph;
 mod index;
 mod matcher;
+mod mcp;
 mod noise;
 mod plan;
 mod render;
@@ -45,6 +47,21 @@ fn main() -> ExitCode {
     }
     if let Some(root) = &args.daemon_stop {
         return exit_with(daemon::stop(root));
+    }
+    if args.mcp {
+        return exit_with(mcp::serve().map(|()| String::new()));
+    }
+    if let Some(cmd) = args.structure() {
+        return match args.structure_ctx().and_then(|ctx| graph::run(&cmd, &ctx)) {
+            Ok(text) => {
+                let _ = std::io::Write::write_all(&mut std::io::stdout().lock(), text.as_bytes());
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("scant: {e}");
+                ExitCode::from(2)
+            }
+        };
     }
     let update_check = update::on_start();
     let result = search::run(&args.query());
