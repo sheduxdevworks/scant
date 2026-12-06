@@ -103,6 +103,92 @@ fn unchanged_files_are_found() {
     assert!(t.search_warm("item_7").contains("f7.rs"));
 }
 
+/// Random files and random queries: the cache must never drop a match.
+/// Words come from a small alphabet so trigrams collide in the filters, and
+/// queries mix literals, case, word bounds, classes and alternations.
+#[test]
+fn random_queries_match_a_plain_scan() {
+    let t = Tree::new("random");
+    let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut next = move |n: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % n
+    };
+    let word = |next: &mut dyn FnMut(u64) -> u64| -> String {
+        let len = 3 + next(5);
+        (0..len)
+            .map(|_| b"abcdekKsSx_"[next(11) as usize] as char)
+            .collect()
+    };
+    for i in 0..120 {
+        let lines: Vec<String> = (0..1 + next(8))
+            .map(|_| {
+                (0..1 + next(6))
+                    .map(|_| word(&mut next))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect();
+        t.write(&format!("r{}/f{i}.txt", i % 7), &(lines.join("\n") + "\n"));
+    }
+    t.age();
+    t.build();
+    let queries: Vec<(String, &[&str])> = (0..150)
+        .map(|q| {
+            let w = word(&mut next);
+            let flags: &[&str] = match q % 6 {
+                1 | 5 => &["-i"],
+                2 => &["-w"],
+                _ => &[],
+            };
+            let pattern = match q % 6 {
+                3 => format!("{}|{}", w, word(&mut next)),
+                4 => format!("{}[a-e]", &w[..2]),
+                5 => w.to_uppercase(),
+                _ => w,
+            };
+            (pattern, flags)
+        })
+        .collect();
+    // Files matching each query, and whether the cache answered it.
+    let run = |pattern: &str, flags: &[&str], extra: &[&str]| {
+        // --all would skip the cache, a high -n keeps every file.
+        let mut args = vec!["-l", "-n", "100000"];
+        args.extend_from_slice(flags);
+        args.extend_from_slice(extra);
+        args.push("--");
+        args.push(pattern);
+        let out = t.scant(&args);
+        let mut files: Vec<String> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(String::from)
+            .collect();
+        files.sort();
+        (files, String::from_utf8_lossy(&out.stderr).contains("warm"))
+    };
+    let mut checked = 0;
+    let mut warm = 0;
+    for (pattern, flags) in &queries {
+        let (cached, was_warm) = run(pattern, flags, &[]);
+        let (plain, _) = run(pattern, flags, &["--no-cache"]);
+        warm += usize::from(was_warm);
+        assert_eq!(cached, plain, "cache, query {pattern:?} {flags:?}");
+        checked += usize::from(!plain.is_empty());
+    }
+    assert!(checked > 30, "too few queries matched anything: {checked}");
+    // Broad queries go to the walk on purpose, the rest must use the cache.
+    assert!(warm > 60, "the cache answered only {warm} of 150 queries");
+    // The same queries through the trigram index.
+    assert!(t.scant(&["--build-index=."]).status.success());
+    for (pattern, flags) in &queries {
+        let (indexed, _) = run(pattern, flags, &[]);
+        let (plain, _) = run(pattern, flags, &["--no-index", "--no-cache"]);
+        assert_eq!(indexed, plain, "index, query {pattern:?} {flags:?}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn cache_folders_are_private() {

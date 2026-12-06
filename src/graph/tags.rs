@@ -148,6 +148,55 @@ mod tests {
     }
 
     #[test]
+    fn every_language_finds_method_calls() {
+        let cases = [
+            (
+                "a.rs",
+                "fn main() {\n    let x = A;\n    x.helper();\n    A::other();\n}\n",
+            ),
+            ("a.py", "def main():\n    x.helper()\n    A.other()\n"),
+            ("a.js", "function main() { x.helper(); A.other(); }\n"),
+            ("a.ts", "function main(): void { x.helper(); A.other(); }\n"),
+            ("a.tsx", "function main() { x.helper(); A.other(); }\n"),
+            ("a.go", "package a\nfunc main() { x.helper(); a.other() }\n"),
+            (
+                "A.java",
+                "class A { void main() { x.helper(); A.other(); } }\n",
+            ),
+            (
+                "a.c",
+                "int main(void) { x->helper(); s.other(); return 0; }\n",
+            ),
+            (
+                "a.cpp",
+                "int main() { x->helper(); A::other(); return 0; }\n",
+            ),
+            (
+                "a.cs",
+                "class A { void main() { x.helper(); A.other(); } }\n",
+            ),
+            ("a.rb", "def main\n  x.helper\n  A.other()\nend\n"),
+            (
+                "a.php",
+                "<?php\nfunction main() { $x->helper(); A::other(); }\n",
+            ),
+        ];
+        let mut missing = Vec::new();
+        for (file, src) in cases {
+            let t = tags(file, src);
+            for name in ["helper", "other"] {
+                let found = t.calls().any(|c| {
+                    c.name == name && t.enclosing(c.span.start).is_some_and(|d| d.name == "main")
+                });
+                if !found {
+                    missing.push(format!("{file} {name}: {:?}", t.tags));
+                }
+            }
+        }
+        assert!(missing.is_empty(), "{}", missing.join("\n"));
+    }
+
+    #[test]
     fn every_language_finds_a_function_and_a_call() {
         let cases = [
             (
