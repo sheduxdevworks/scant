@@ -16,6 +16,7 @@ pub struct Limits {
     pub max: usize,
     pub per_file: usize,
     pub width: usize,
+    pub budget_chars: usize,
     pub max_bytes: u64,
     pub skip_noise: bool,
 }
@@ -40,6 +41,7 @@ pub struct Hit {
 pub struct FileResult {
     pub path: String,
     pub count: usize,
+    pub defs: usize,
     pub hits: Vec<Hit>,
 }
 
@@ -104,7 +106,8 @@ pub fn run(q: &Query) -> Result<Report, String> {
             Scan::Miss => {}
         }
     }
-    report.files.sort_by(|a, b| a.path.cmp(&b.path));
+    // Definitions first, then densest files, so a cut drops the least useful hits.
+    report.files.sort_by(|a, b| b.defs.cmp(&a.defs).then(b.count.cmp(&a.count)).then_with(|| a.path.cmp(&b.path)));
     Ok(report)
 }
 
@@ -170,21 +173,78 @@ fn scan(path: &Path, re: &Regex, lim: &Limits) -> Scan {
     collect(path, &data, re, lim)
 }
 
+/// One pass over the buffer. Line numbers come from counting newlines between
+/// matches, so files with few matches never get split into lines.
 fn collect(path: &Path, data: &[u8], re: &Regex, lim: &Limits) -> Scan {
-    let mut count = 0;
-    let mut hits = Vec::new();
-    for (i, line) in data.split(|&b| b == b'\n').enumerate() {
-        let Some(m) = re.find(line) else { continue };
-        count += 1;
-        if hits.len() < lim.per_file {
-            hits.push(Hit { line: i + 1, text: window(line, m.start(), lim.width) });
+    let mut tally = Tally::new(lim.per_file);
+    let (mut line_no, mut cursor, mut next_line) = (1usize, 0usize, 0usize);
+    for m in re.find_iter(data) {
+        if m.start() < next_line {
+            continue;
         }
+        let start = memchr::memrchr(b'\n', &data[..m.start()]).map_or(0, |i| i + 1);
+        let end = memchr::memchr(b'\n', &data[m.start()..]).map_or(data.len(), |i| m.start() + i);
+        line_no += memchr::memchr_iter(b'\n', &data[cursor..start]).count();
+        cursor = start;
+        next_line = end + 1;
+        tally.push(line_no, &data[start..end], m.start() - start, lim.width);
     }
-    if count == 0 {
+    if tally.count == 0 {
         return Scan::Miss;
     }
     let shown = path.strip_prefix("./").unwrap_or(path);
-    Scan::Found(FileResult { path: shown.to_string_lossy().into_owned(), count, hits })
+    Scan::Found(tally.into_result(shown.to_string_lossy().into_owned()))
+}
+
+/// Keeps the first `cap` definition hits and the first `cap` other hits, so
+/// the per-file cap never hides a definition behind call sites.
+struct Tally {
+    cap: usize,
+    count: usize,
+    defs: Vec<Hit>,
+    uses: Vec<Hit>,
+    def_count: usize,
+}
+
+impl Tally {
+    fn new(cap: usize) -> Self {
+        Tally { cap, count: 0, defs: Vec::new(), uses: Vec::new(), def_count: 0 }
+    }
+
+    fn push(&mut self, line: usize, text: &[u8], col: usize, width: usize) {
+        self.count += 1;
+        let is_def = is_definition(text);
+        self.def_count += usize::from(is_def);
+        let bucket = if is_def { &mut self.defs } else { &mut self.uses };
+        if bucket.len() < self.cap {
+            bucket.push(Hit { line, text: window(text, col, width) });
+        }
+    }
+
+    fn into_result(self, path: String) -> FileResult {
+        let room = self.cap.saturating_sub(self.defs.len());
+        let mut hits = self.defs;
+        hits.extend(self.uses.into_iter().take(room));
+        hits.truncate(self.cap);
+        hits.sort_by_key(|h| h.line);
+        FileResult { path, count: self.count, defs: self.def_count, hits }
+    }
+}
+
+const DEF_PREFIXES: [&[u8]; 9] = [
+    b"pub(crate) ", b"pub ", b"export ", b"default ", b"async ", b"public ", b"private ", b"static ", b"abstract ",
+];
+const DEF_KEYWORDS: [&[u8]; 13] = [
+    b"fn ", b"def ", b"class ", b"struct ", b"enum ", b"trait ", b"impl ", b"interface ", b"type ", b"function ",
+    b"func ", b"fun ", b"mod ",
+];
+
+fn is_definition(line: &[u8]) -> bool {
+    let mut rest = line.trim_ascii_start();
+    while let Some(p) = DEF_PREFIXES.iter().find(|p| rest.starts_with(p)) {
+        rest = &rest[p.len()..];
+    }
+    DEF_KEYWORDS.iter().any(|k| rest.starts_with(k))
 }
 
 fn is_generated(path: &Path) -> bool {

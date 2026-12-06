@@ -31,6 +31,9 @@ pub struct Args {
     /// Max matches printed in total.
     #[arg(short = 'n', long, default_value_t = 40)]
     pub max: usize,
+    /// Output budget in approximate tokens (4 chars each).
+    #[arg(short = 'b', long, default_value_t = 1200)]
+    pub budget: usize,
     /// Max matches printed per file.
     #[arg(short = 'm', long, default_value_t = 5)]
     pub per_file: usize,
@@ -55,7 +58,7 @@ pub struct Args {
 }
 
 pub enum Output {
-    Hits { max: usize },
+    Hits { max: usize, budget_chars: usize },
     Count,
     Files,
 }
@@ -85,7 +88,8 @@ impl Args {
         } else if self.count {
             Output::Count
         } else {
-            Output::Hits { max: self.limits().max }
+            let l = self.limits();
+            Output::Hits { max: l.max, budget_chars: l.budget_chars }
         }
     }
 
@@ -95,6 +99,7 @@ impl Args {
                 max: usize::MAX,
                 per_file: usize::MAX,
                 width: usize::MAX,
+                budget_chars: usize::MAX,
                 max_bytes: u64::MAX,
                 skip_noise: false,
             };
@@ -103,6 +108,7 @@ impl Args {
             max: self.max,
             per_file: self.per_file,
             width: self.width,
+            budget_chars: self.budget.saturating_mul(4),
             max_bytes: 1 << 20,
             skip_noise: !self.no_ignore,
         }

@@ -24,7 +24,8 @@ skipped: 8 large, 9 generated
 File header once, then `line:text`. `+N more` means hits cut by the per-file cap (`-m`).
 
 ## Defaults
-- 40 matches total, 5 per file, 140 chars per line (window centered on the match).
+- 40 matches total, 5 per file, 140 chars per line (window centered on the match), about 1200 tokens of output (`-b`).
+- Files with definitions (`fn`, `class`, `struct`, ...) come first, then the densest files. Inside a file, definitions beat call sites when the per-file cap cuts.
 - Skips .gitignore paths, node_modules, target, dist, build, binaries, minified files, lockfiles, files over 1 MB. The `skipped:` line reports counts.
 - Exit code 0 match, 1 none, 2 error.
 

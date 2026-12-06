@@ -8,33 +8,37 @@ pub fn render(report: &Report, output: &Output) -> String {
         _ if report.files.is_empty() => out.push_str("no matches\n"),
         Output::Files => report.files.iter().for_each(|f| out.push_str(&format!("{}\n", f.path))),
         Output::Count => report.files.iter().for_each(|f| out.push_str(&format!("{}:{}\n", f.path, f.count))),
-        Output::Hits { max } => render_hits(report, *max, &mut out),
+        Output::Hits { max, budget_chars } => render_hits(report, *max, *budget_chars, &mut out),
     }
     skipped_line(&report.skipped, &mut out);
     out
 }
 
-fn render_hits(report: &Report, max: usize, out: &mut String) {
+fn render_hits(report: &Report, max: usize, budget: usize, out: &mut String) {
     let mut left = max;
     let (mut hidden_matches, mut hidden_files) = (0, 0);
     for f in &report.files {
-        if left == 0 {
+        if left == 0 || out.len() >= budget {
             hidden_matches += f.count;
             hidden_files += 1;
             continue;
         }
         let _ = writeln!(out, "{}", f.path);
-        let take = f.hits.len().min(left);
-        for h in &f.hits[..take] {
+        let mut written = 0;
+        for h in &f.hits {
+            if left == 0 || out.len() >= budget {
+                break;
+            }
             let _ = writeln!(out, "{}:{}", h.line, h.text);
+            left -= 1;
+            written += 1;
         }
-        left -= take;
-        if f.count > take {
-            let _ = writeln!(out, "  +{} more", f.count - take);
+        if f.count > written {
+            let _ = writeln!(out, "  +{} more", f.count - written);
         }
     }
     if hidden_files > 0 {
-        let _ = writeln!(out, "+{hidden_matches} matches in {hidden_files} more files (-n N or --all)");
+        let _ = writeln!(out, "+{hidden_matches} matches in {hidden_files} more files (narrow the query, or -n/-b/--all)");
     }
 }
 
