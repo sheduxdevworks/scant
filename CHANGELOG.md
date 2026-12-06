@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 * Code structure with no setup. `--def`, `--callers`, `--callees`, `--outline`, `--impact`, `--graph`, `--deps` and `--map` parse only the files a search finds, with tree-sitter, for Rust, Python, JavaScript, TypeScript, TSX, Go, Java, C, C++, C#, Ruby and PHP. Graphs print as text, Mermaid, dot, JSON or a single offline HTML page. `scant --mcp` serves all of it, and search, to agents over the Model Context Protocol. See docs/structure.md.
 
