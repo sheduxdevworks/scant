@@ -28,13 +28,18 @@ On the 2.8 GB, 155k file cargo registry.
 | Tool | Index build | Index size | Typical search | Notes |
 |---|---|---|---|---|
 | scant with daemon | 10 s | 99 MB (3.4 percent) | 3 to 33 ms | daemon was running |
+| qgrep | 4.5 s | 483 MB (17 percent) | 21 to 66 ms | no daemon needed, stores compressed contents |
+| codesearch (csearch) | 15 s | 234 MB (8 percent) | 4 to 388 ms | no daemon needed |
 | microsoft/tgrep | 23 s | 1,441 MB (50 percent) | 84 to 332 ms | its serve mode was not started |
 | fast-grep (fgr) | 137 s | 6,419 MB (224 percent) | 254 to 361 ms | its daemon was not started |
 | ix | no shard built | none | 2.7 to 3.3 s | plain scan here |
+| zoekt | | | | produced no result within the memory and time limits |
 | fastripgrep (frg) | killed at 6 GB memory | | | may finish with more memory |
 | hypergrep | killed at 6 GB memory | | | may finish with more memory |
 
-What this shows. Against the others scant has the smallest index by a wide margin and the shortest searches, but part of the search gap is the daemon, because the others were not run in their resident modes. The index size and build time numbers do not depend on that. Their output on a broad query is the full match list (about 940,000 to 990,000 tokens for the broadest query), scant prints about 570.
+Tools without an index on the same tree. ugrep 435 to 562 ms, platinum searcher 510 to 590 ms, sift 470 to 865 ms, The Silver Searcher 0.96 to 1.3 s, git grep 0.92 to 4.2 s, GNU grep 3.2 to 3.9 s, ack 7.8 to 9.2 s. ripgrep is the fastest of them at 240 to 270 ms.
+
+What this shows. qgrep is the strongest rival. It needs no daemon and answers in 21 to 66 ms, scant with its daemon answers in 3 to 33 ms, about three to five times faster on this tree, and with an index five times smaller. Against the others scant has the smallest index by a wide margin and the shortest searches, but part of the search gap is the daemon, because the others were not run in their resident modes. The index size and build time numbers do not depend on that. Their output on a broad query is the full match list (about 940,000 to 990,000 tokens for the broadest query), scant prints about 570.
 
 On the 47 MB Rust standard library, tgrep (4 to 10 ms) and fgr (7 to 9 ms) are close to scant with the daemon (2 to 6 ms), and they all beat ripgrep (10 to 14 ms). On a small tree the index tools differ by a few milliseconds and the output size is the bigger difference.
 

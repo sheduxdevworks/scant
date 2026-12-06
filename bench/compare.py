@@ -25,6 +25,36 @@ def which(env, name):
 
 def tools():
     t = {}
+    home = os.environ.get("SCANT_BENCH_HOME", "/tmp/scant-bench-home")
+    os.makedirs(home, exist_ok=True)
+    x = os.environ.get("MORE_BIN", "")
+    def tool(name, env="X"):
+        return os.environ.get(env) or (os.path.join(x, name) if x and os.path.exists(os.path.join(x, name)) else shutil.which(name))
+    if tool("ugrep"):
+        t["ugrep"] = dict(search=lambda p, rx: [tool("ugrep"), "-rn", p, "."])
+    if tool("ag"):
+        t["The Silver Searcher (ag)"] = dict(search=lambda p, rx: [tool("ag"), p, "."])
+    if tool("ack"):
+        t["ack"] = dict(search=lambda p, rx: [tool("ack"), p, "."])
+    if tool("pt"):
+        t["platinum searcher (pt)"] = dict(search=lambda p, rx: [tool("pt"), p, "."])
+    if tool("sift"):
+        t["sift"] = dict(search=lambda p, rx: [tool("sift"), "-n", p, "."])
+    if shutil.which("git"):
+        t["git grep (no index)"] = dict(search=lambda p, rx: ["git", "grep", "--no-index", "-n", "-E", p])
+    if shutil.which("grep"):
+        t["GNU grep"] = dict(search=lambda p, rx: ["grep", "-rnE", p, "."])
+    if tool("cindex") and tool("csearch"):
+        idx = os.path.join(home, "csearchindex")
+        t["codesearch (csearch)"] = dict(env={"CSEARCHINDEX": idx}, prepare=[[tool("cindex"), "."]], files=[idx],
+                                         search=lambda p, rx: [tool("csearch"), "-n", p])
+    if tool("qgrep"):
+        t["qgrep"] = dict(env={"HOME": home}, prepare=[[tool("qgrep"), "init", "bench", "."], [tool("qgrep"), "update", "bench"]],
+                          files=[os.path.join(home, ".qgrep")], search=lambda p, rx: [tool("qgrep"), "search", "bench", "L", p])
+    if tool("zoekt") and tool("zoekt-index"):
+        zdir = os.path.join(home, "zoekt")
+        t["zoekt"] = dict(prepare=[[tool("zoekt-index"), "-index", zdir, "."]], files=[zdir],
+                          search=lambda p, rx: [tool("zoekt"), "-index_dir", zdir, p])
     if which("RG", "rg"):
         t["ripgrep"] = dict(search=lambda p, rx: [which("RG", "rg"), "-n", p, "."])
     s = which("SCANT", "scant")
@@ -57,10 +87,11 @@ def du(path):
             except OSError: pass
     return total
 
-def run(cmd, cwd, timeout):
+def run(cmd, cwd, timeout, env=None):
     t = time.perf_counter()
     try:
-        p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout)
+        e = dict(os.environ, **env) if env else None
+        p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, env=e)
         return (time.perf_counter() - t) * 1000, len(p.stdout), p.returncode
     except subprocess.TimeoutExpired:
         return None, 0, None
@@ -81,7 +112,7 @@ def main():
         ok = True
         t0 = time.perf_counter()
         for cmd in spec.get("prepare", []):
-            ms, _, code = run(cmd, corpus, timeout)
+            ms, _, code = run(cmd, corpus, timeout, spec.get('env'))
             if ms is None or code not in (0, None):
                 ok = False
                 builds[name] = {"build_s": None, "index_mb": None, "note": "timeout" if ms is None else f"exit {code}"}
@@ -90,21 +121,22 @@ def main():
         if not ok:
             for d in spec.get("cleanup", []): run(d, corpus, 30)
             for d in spec.get("dirs", []): shutil.rmtree(os.path.join(corpus, d), ignore_errors=True)
+            for f in spec.get("files", []): shutil.rmtree(f, ignore_errors=True) if os.path.isdir(f) else (os.path.exists(f) and os.remove(f))
             continue
         if spec.get("prepare"):
             builds[name] = {"build_s": round(time.perf_counter() - t0, 1),
-                            "index_mb": round(sum(du(os.path.join(corpus, d)) for d in spec.get("dirs", [])) / 1e6, 1), "note": ""}
+                            "index_mb": round((sum(du(os.path.join(corpus, d)) for d in spec.get("dirs", [])) + sum(du(f) if os.path.isdir(f) else (os.path.getsize(f) if os.path.exists(f) else 0) for f in spec.get("files", []))) / 1e6, 1), "note": ""}
         try:
             for label, pat, rx in QUERIES:
                 cmd = spec["search"](pat, rx)
-                first, _, _ = run(cmd, corpus, timeout)  # warm up
+                first, _, _ = run(cmd, corpus, timeout, spec.get('env'))  # warm up
                 if first is None:
                     rows.append({"query": label, "pattern": pat, "tool": name, "ms": None, "tokens": None})
                     print(f"   {label:22} timeout", flush=True)
                     continue
                 times, size = [], 0
                 for _ in range(runs):
-                    ms, size, _ = run(cmd, corpus, timeout)
+                    ms, size, _ = run(cmd, corpus, timeout, spec.get('env'))
                     if ms is None: break
                     times.append(ms)
                 if times:
@@ -113,6 +145,7 @@ def main():
         finally:
             for d in spec.get("cleanup", []): run(d, corpus, 30)
             for d in spec.get("dirs", []): shutil.rmtree(os.path.join(corpus, d), ignore_errors=True)
+            for f in spec.get("files", []): shutil.rmtree(f, ignore_errors=True) if os.path.isdir(f) else (os.path.exists(f) and os.remove(f))
     files = sum(len(f) for _, _, f in os.walk(corpus))
     src_mb = round(du(corpus) / 1e6, 1)
     with open(os.path.join(out, os.path.basename(corpus) + ".json"), "w") as f:

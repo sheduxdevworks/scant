@@ -18,6 +18,16 @@
       "build_s": 137.2,
       "index_mb": 6419.2,
       "note": ""
+    },
+    "codesearch (csearch)": {
+      "build_s": 14.9,
+      "index_mb": 234.4,
+      "note": ""
+    },
+    "qgrep": {
+      "build_s": 4.5,
+      "index_mb": 483.2,
+      "note": ""
     }
   },
   "rows": [
@@ -272,10 +282,347 @@
       "tool": "ripgrep",
       "ms": 268.7,
       "tokens": 53532
+    },
+    {
+      "query": "literal, common",
+      "pattern": "async fn",
+      "tool": "ugrep",
+      "ms": 435.0,
+      "tokens": 960579
+    },
+    {
+      "query": "literal, rare",
+      "pattern": "RUSTSEC",
+      "tool": "ugrep",
+      "ms": 456.1,
+      "tokens": 7923
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "ugrep",
+      "ms": 473.2,
+      "tokens": 80213
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "ugrep",
+      "ms": 477.0,
+      "tokens": 65482
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "ugrep",
+      "ms": 461.9,
+      "tokens": 0
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "ugrep",
+      "ms": 561.6,
+      "tokens": 52577
+    },
+    {
+      "query": "literal, common",
+      "pattern": "async fn",
+      "tool": "The Silver Searcher (ag)",
+      "ms": 1039.8,
+      "tokens": 960355
+    },
+    {
+      "query": "literal, rare",
+      "pattern": "RUSTSEC",
+      "tool": "The Silver Searcher (ag)",
+      "ms": 956.0,
+      "tokens": 7923
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "The Silver Searcher (ag)",
+      "ms": 982.9,
+      "tokens": 80236
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "The Silver Searcher (ag)",
+      "ms": 986.2,
+      "tokens": 65482
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "The Silver Searcher (ag)",
+      "ms": 1014.8,
+      "tokens": 0
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "The Silver Searcher (ag)",
+      "ms": 1338.7,
+      "tokens": 52494
+    },
+    {
+      "query": "literal, common",
+      "pattern": "async fn",
+      "tool": "platinum searcher (pt)",
+      "ms": 561.4,
+      "tokens": 980610
+    },
+    {
+      "query": "literal, rare",
+      "pattern": "RUSTSEC",
+      "tool": "platinum searcher (pt)",
+      "ms": 515.3,
+      "tokens": 8024
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "platinum searcher (pt)",
+      "ms": 589.2,
+      "tokens": 82025
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "platinum searcher (pt)",
+      "ms": 555.3,
+      "tokens": 67316
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "platinum searcher (pt)",
+      "ms": 523.6,
+      "tokens": 0
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "platinum searcher (pt)",
+      "ms": 509.5,
+      "tokens": 0
+    },
+    {
+      "query": "literal, common",
+      "pattern": "async fn",
+      "tool": "sift",
+      "ms": 651.9,
+      "tokens": 960581
+    },
+    {
+      "query": "literal, rare",
+      "pattern": "RUSTSEC",
+      "tool": "sift",
+      "ms": 499.9,
+      "tokens": 8100
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "sift",
+      "ms": 531.1,
+      "tokens": 80214
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "sift",
+      "ms": 540.7,
+      "tokens": 65511
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "sift",
+      "ms": 468.2,
+      "tokens": 0
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "sift",
+      "ms": 865.0,
+      "tokens": 52578
+    },
+    {
+      "query": "literal, common",
+      "pattern": "async fn",
+      "tool": "git grep (no index)",
+      "ms": 943.7,
+      "tokens": 960579
+    },
+    {
+      "query": "literal, rare",
+      "pattern": "RUSTSEC",
+      "tool": "git grep (no index)",
+      "ms": 946.7,
+      "tokens": 8100
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "git grep (no index)",
+      "ms": 917.6,
+      "tokens": 80213
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "git grep (no index)",
+      "ms": 928.0,
+      "tokens": 65511
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "git grep (no index)",
+      "ms": 947.9,
+      "tokens": 0
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "git grep (no index)",
+      "ms": 4244.7,
+      "tokens": 52577
+    },
+    {
+      "query": "literal, common",
+      "pattern": "async fn",
+      "tool": "ack",
+      "ms": 9210.1,
+      "tokens": 960372
+    },
+    {
+      "query": "literal, rare",
+      "pattern": "RUSTSEC",
+      "tool": "ack",
+      "ms": 7762.1,
+      "tokens": 8100
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "ack",
+      "ms": 8304.6,
+      "tokens": 80130
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "ack",
+      "ms": 8735.3,
+      "tokens": 65503
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "ack",
+      "ms": 8389.4,
+      "tokens": 0
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "ack",
+      "ms": 8631.2,
+      "tokens": 52493
+    },
+    {
+      "query": "literal, common",
+      "pattern": "async fn",
+      "tool": "codesearch (csearch)",
+      "ms": 321.3,
+      "tokens": 1657026
+    },
+    {
+      "query": "literal, rare",
+      "pattern": "RUSTSEC",
+      "tool": "codesearch (csearch)",
+      "ms": 212.5,
+      "tokens": 9424
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "codesearch (csearch)",
+      "ms": 75.5,
+      "tokens": 145525
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "codesearch (csearch)",
+      "ms": 165.4,
+      "tokens": 128738
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "codesearch (csearch)",
+      "ms": 3.8,
+      "tokens": 0
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "codesearch (csearch)",
+      "ms": 388.3,
+      "tokens": 88048
+    },
+    {
+      "query": "literal, common",
+      "pattern": "async fn",
+      "tool": "qgrep",
+      "ms": 42.3,
+      "tokens": 1651124
+    },
+    {
+      "query": "literal, rare",
+      "pattern": "RUSTSEC",
+      "tool": "qgrep",
+      "ms": 25.6,
+      "tokens": 10891
+    },
+    {
+      "query": "literal, phrase",
+      "pattern": "tokio::spawn",
+      "tool": "qgrep",
+      "ms": 30.7,
+      "tokens": 145525
+    },
+    {
+      "query": "literal, three words",
+      "pattern": "impl Drop for",
+      "tool": "qgrep",
+      "ms": 50.7,
+      "tokens": 128676
+    },
+    {
+      "query": "literal, no match",
+      "pattern": "zzqqxxnothing",
+      "tool": "qgrep",
+      "ms": 21.0,
+      "tokens": 0
+    },
+    {
+      "query": "regex",
+      "pattern": "fn \\w+_header\\(",
+      "tool": "qgrep",
+      "ms": 65.8,
+      "tokens": 88304
     }
   ],
   "notes": {
     "fastripgrep (frg)": "killed at the 6 GB memory limit while indexing",
-    "hypergrep": "killed at the 6 GB memory limit on the first search"
+    "hypergrep": "killed at the 6 GB memory limit on the first search",
+    "zoekt": "no result, killed at the 6 GB memory limit or the 240 s step limit while indexing"
   }
 }
