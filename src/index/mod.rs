@@ -2,6 +2,8 @@
 //! Size tricks: ASCII case folded trigrams, file level postings only, trigrams
 //! present in more than half of the files are dropped, delta varint lists.
 
+pub mod daemon;
+
 use crate::noise::{self, Reason};
 use crate::plan::Plan;
 use crate::walk::{self, WalkSpec};

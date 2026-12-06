@@ -1,3 +1,4 @@
+use crate::search::render::Output;
 use crate::search::{Limits, Query, Show};
 use crate::walk::WalkSpec;
 use clap::Parser;
@@ -7,7 +8,7 @@ use std::path::PathBuf;
 #[command(name = "scant", version, about = "Token-lean code search")]
 pub struct Args {
     /// Regex (or literal with -F). Smart case unless -i or -s is given.
-    #[arg(required_unless_present_any = ["build_index", "daemon", "daemon_stop", "serve", "install_skill", "print_skill", "update", "check_update", "refresh_cache"])]
+    #[arg(required_unless_present_any = ["build_index", "daemon", "daemon_stop", "serve", "install_skill", "print_skill", "update", "check_update", "refresh_cache", "def", "callers", "callees", "outline", "impact", "graph", "deps", "map", "mcp"])]
     pub pattern: Option<String>,
     /// Files or directories to search.
     #[arg(default_value = ".")]
@@ -113,16 +114,83 @@ pub struct Args {
     /// Remove every cap: no match limit, no line cut, no file skipping.
     #[arg(long)]
     pub all: bool,
-}
-
-pub enum Output {
-    Hits { max: usize, budget_chars: usize },
-    Json { max: usize },
-    Count,
-    Files,
+    /// Where NAME is defined (tree-sitter, 12 languages).
+    #[arg(long, value_name = "NAME", help_heading = "Code structure")]
+    pub def: Option<String>,
+    /// Who calls NAME, grouped by calling function.
+    #[arg(long, value_name = "NAME", help_heading = "Code structure")]
+    pub callers: Option<String>,
+    /// What NAME calls, and where each callee is defined.
+    #[arg(long, value_name = "NAME", help_heading = "Code structure")]
+    pub callees: Option<String>,
+    /// Definitions in FILE, nested.
+    #[arg(long, value_name = "FILE", help_heading = "Code structure")]
+    pub outline: Option<PathBuf>,
+    /// Everything that calls NAME, directly or through others, up to --depth.
+    #[arg(long, value_name = "NAME", help_heading = "Code structure")]
+    pub impact: Option<String>,
+    /// Call graph around NAME, callers and callees, up to --depth.
+    #[arg(long, value_name = "NAME", help_heading = "Code structure")]
+    pub graph: Option<String>,
+    /// Import dependencies between modules (folders, cut to --depth).
+    #[arg(long, help_heading = "Code structure")]
+    pub deps: bool,
+    /// Overview of an unknown tree: modules, size, languages and who uses whom.
+    #[arg(long, help_heading = "Code structure")]
+    pub map: bool,
+    /// Levels for --impact and --graph, folder depth for --deps and --map.
+    #[arg(long, default_value_t = 2, help_heading = "Code structure")]
+    pub depth: usize,
+    /// Output for --graph, --impact and --deps: text, mermaid, dot, json or html.
+    #[arg(long, default_value = "text", help_heading = "Code structure")]
+    pub format: String,
+    /// Run as an MCP server on stdin and stdout, for agents.
+    #[arg(long)]
+    pub mcp: bool,
 }
 
 impl Args {
+    /// The code structure command, if one was given. A pattern given with one
+    /// is really a path, because structure commands take no pattern.
+    pub fn structure(&self) -> Option<crate::graph::Command> {
+        use crate::graph::Command;
+        let cmd = if let Some(n) = &self.def {
+            Command::Def(n.clone())
+        } else if let Some(n) = &self.callers {
+            Command::Callers(n.clone())
+        } else if let Some(n) = &self.callees {
+            Command::Callees(n.clone())
+        } else if let Some(f) = &self.outline {
+            Command::Outline(f.clone())
+        } else if let Some(n) = &self.impact {
+            Command::Impact(n.clone())
+        } else if let Some(n) = &self.graph {
+            Command::Graph(n.clone())
+        } else if self.deps {
+            Command::Deps
+        } else if self.map {
+            Command::Map
+        } else {
+            return None;
+        };
+        Some(cmd)
+    }
+
+    pub fn structure_ctx(&self) -> Result<crate::graph::Ctx, String> {
+        let mut base = self.query();
+        if let Some(p) = &self.pattern {
+            let mut roots = vec![PathBuf::from(p)];
+            roots.extend(self.paths.iter().filter(|r| r.as_os_str() != ".").cloned());
+            base.walk.roots = roots;
+        }
+        Ok(crate::graph::Ctx {
+            base,
+            depth: self.depth,
+            format: crate::graph::Format::parse(&self.format)?,
+            budget_chars: self.limits().budget_chars,
+        })
+    }
+
     pub fn query(&self) -> Query {
         let pattern = self.pattern.clone().unwrap_or_default();
         let mut regex = if self.fixed {

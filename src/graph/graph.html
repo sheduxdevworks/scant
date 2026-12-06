@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>scant graph: __TITLE__</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;height:100%;font:13px ui-monospace,Menlo,Consolas,monospace;background:#fafaf9;color:#1c1917}
+header{padding:10px 14px;border-bottom:1px solid #e7e5e4;display:flex;gap:16px;align-items:center}
+header b{font-weight:600}#info{color:#78716c}
+svg{width:100%;height:calc(100% - 42px);cursor:grab}
+.e{stroke:#a8a29e;stroke-width:1.2;fill:none}.n rect{fill:#fff;stroke:#57534e;rx:4}.n text{dominant-baseline:middle;text-anchor:middle}
+.n.hi rect{stroke:#ea580c;stroke-width:2}
+</style></head><body>
+<header><b>__TITLE__</b><span id="info"></span></header>
+<svg id="g"><defs><marker id="a" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" fill="#a8a29e"/></marker></defs><g id="v"></g></svg>
+<script>
+const D=__DATA__;
+const svg=document.getElementById('g'),V=document.getElementById('v'),NS='http://www.w3.org/2000/svg';
+const W=svg.clientWidth,H=svg.clientHeight;
+const N=D.nodes.map((n,i)=>({...n,x:W/2+Math.cos(i)*200*Math.random(),y:H/2+Math.sin(i)*200*Math.random(),vx:0,vy:0}));
+const idx=new Map(N.map((n,i)=>[n.id,i]));
+const E=D.edges.map(e=>({s:idx.get(e.from),t:idx.get(e.to),c:e.count}));
+document.getElementById('info').textContent=N.length+' nodes, '+E.length+' edges. Drag to pan, wheel to zoom, hover a node to see where it is.';
+for(let k=0;k<400;k++){
+ for(let i=0;i<N.length;i++)for(let j=i+1;j<N.length;j++){let a=N[i],b=N[j],dx=a.x-b.x,dy=a.y-b.y,d=Math.max(1,dx*dx+dy*dy),f=9000/d;a.vx+=dx*f/100;a.vy+=dy*f/100;b.vx-=dx*f/100;b.vy-=dy*f/100;}
+ for(const e of E){let a=N[e.s],b=N[e.t],dx=b.x-a.x,dy=b.y-a.y,d=Math.sqrt(dx*dx+dy*dy)||1,f=(d-140)*0.02;a.vx+=dx/d*f;a.vy+=dy/d*f;b.vx-=dx/d*f;b.vy-=dy/d*f;}
+ for(const n of N){n.vx+=(W/2-n.x)*0.002;n.vy+=(H/2-n.y)*0.002;n.x+=Math.max(-20,Math.min(20,n.vx));n.y+=Math.max(-20,Math.min(20,n.vy));n.vx*=0.6;n.vy*=0.6;}
+}
+const el=(t,a)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return e};
+for(const e of E){const a=N[e.s],b=N[e.t];V.appendChild(el('line',{class:'e',x1:a.x,y1:a.y,x2:b.x,y2:b.y,'marker-end':'url(#a)','stroke-width':Math.min(4,1+Math.log2(e.c))}));}
+for(const n of N){const g=el('g',{class:'n',transform:'translate('+n.x+','+n.y+')'});const w=n.id.length*7.8+14;
+ g.appendChild(el('rect',{x:-w/2,y:-11,width:w,height:22}));const t=el('text',{});t.textContent=n.id;g.appendChild(t);
+ const tt=el('title',{});tt.textContent=n.at||n.id;g.appendChild(tt);g.onmouseenter=()=>g.classList.add('hi');g.onmouseleave=()=>g.classList.remove('hi');V.appendChild(g);}
+let s=1,px=0,py=0,drag=null;const ap=()=>V.setAttribute('transform','translate('+px+','+py+') scale('+s+')');
+svg.onwheel=e=>{e.preventDefault();const k=e.deltaY<0?1.1:1/1.1;px=e.offsetX-(e.offsetX-px)*k;py=e.offsetY-(e.offsetY-py)*k;s*=k;ap();};
+svg.onmousedown=e=>drag=[e.clientX-px,e.clientY-py];onmouseup=()=>drag=null;onmousemove=e=>{if(drag){px=e.clientX-drag[0];py=e.clientY-drag[1];ap();}};
+</script></body></html>

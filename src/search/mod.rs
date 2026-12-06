@@ -1,14 +1,17 @@
+pub mod render;
+
+use crate::{matcher, noise, plan, walk};
+
 use crate::cache::{self, Fact, Known, Signer, Stat};
-use crate::daemon;
+use crate::index::daemon;
 use crate::index::Index;
-use crate::matcher::{Bound, MatchSpec, Matcher};
-use crate::noise::{self, Reason};
-use crate::plan;
-use crate::walk::{self, WalkSpec};
 use ignore::WalkState;
+use matcher::{Bound, MatchSpec, Matcher};
+use noise::Reason;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::{fs, sync::mpsc, sync::Arc};
+use walk::WalkSpec;
 
 const BIG_TREE_FILES: usize = 20_000;
 
@@ -34,6 +37,7 @@ pub struct Show {
 }
 
 /// Fully resolved search request. The CLI layer turns user flags into this.
+#[derive(Clone)]
 pub struct Query {
     pub regex: String,
     pub case_insensitive: bool,

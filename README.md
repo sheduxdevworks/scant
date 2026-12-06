@@ -137,6 +137,25 @@ The skill tells the agent one default command, when to turn on the index, and ho
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
+## Code structure
+
+Where something is defined, who calls it, what it calls, what breaks if it changes, and how the modules depend on each other. Twelve languages through tree-sitter, nothing to build first, and an MCP server for agents.
+
+```sh
+scant --def parse_config          # where it is defined
+scant --callers parse_config      # who calls it, grouped by caller
+scant --callees parse_config      # what it calls, and where those live
+scant --impact parse_config       # everything that reaches it, two levels up
+scant --graph parse_config --format html > graph.html
+scant --deps --format mermaid     # module dependencies
+scant --map                       # first look at an unknown tree
+claude mcp add scant -- scant --mcp
+```
+
+On the Rust standard library, Graphify needed 95 s, 1.6 GB of memory and 396 MB of disk to build its graph, then 2 to 3 s per question. scant needs no build and answers in 0.03 to 0.45 s. On the 2.8 GB registry Graphify hit a 6 GB memory limit, scant answered in about a second. Details, the method and what Graphify does that scant does not are in [docs/structure.md](docs/structure.md).
+
+<p align="right">(<a href="#readme-top">back to top</a>)</p>
+
 ## Fast on big trees
 
 Nothing to set up. After the first search in a tree with more than 20,000 files, scant builds a small cache of per file trigram filters in your user cache folder, never in the repository. Later searches skip the directory walk and read only files that can match, so a search that finds nothing on a 2.8 GB tree drops from 303 ms to 58 ms. Edits, new files and deletions are always seen. `SCANT_NO_CACHE=1` turns it off. Details in [docs/cache.md](docs/cache.md).
@@ -204,6 +223,7 @@ See [docs/platforms.md](docs/platforms.md) for what each CI job proves.
 - Without the daemon, a search with no match on a 2.8 GB tree still takes about 58 ms with the cache, because every file is checked for changes. The daemon answers in about 3 ms.
 - With the daemon, scanning stops early once the output is full. The footer says so, and `-c`, `-l` and `--all` stay exact.
 - One daemon per root. Each uses one watcher, and very large trees can hit OS watcher limits. The search then falls back to the normal path.
+- Structure commands match names by text, so two functions with the same name are reported together.
 - Version 0.x. Flags may still change.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
