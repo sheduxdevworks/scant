@@ -120,7 +120,13 @@ fn schema(t: &Tool) -> Value {
     for (name, ty, about) in t.extra {
         props.insert((*name).into(), json!({"type": ty, "description": about}));
     }
-    json!({"name": t.name, "description": t.about, "inputSchema": {"type": "object", "properties": props, "required": required}})
+    json!({
+        "name": t.name,
+        "description": t.about,
+        "inputSchema": {"type": "object", "properties": props, "required": required},
+        // Every tool only reads files below the served folder.
+        "annotations": {"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
+    })
 }
 
 /// The command line a tool call stands for.
@@ -234,19 +240,27 @@ fn reply(id: &Value, result: Value) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "result": result})
 }
 
+fn error(id: &Value, code: i64, message: String) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+/// Protocol versions this server speaks, newest first.
+const VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+
 fn handle(msg: &Value) -> Option<Value> {
+    // A message with no id is a notification and gets no answer.
     let id = msg.get("id")?.clone();
-    let method = msg
-        .get("method")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let Some(method) = msg.get("method").and_then(Value::as_str) else {
+        return Some(error(&id, -32600, "a request needs a method".into()));
+    };
     let params = msg.get("params").cloned().unwrap_or(Value::Null);
     Some(match method {
         "initialize" => {
-            let version = params
-                .get("protocolVersion")
-                .and_then(Value::as_str)
-                .unwrap_or("2025-06-18");
+            // The client's version when this server speaks it, else the newest.
+            let asked = params.get("protocolVersion").and_then(Value::as_str);
+            let version = asked
+                .filter(|v| VERSIONS.contains(v))
+                .unwrap_or(VERSIONS[0]);
             reply(
                 &id,
                 json!({
@@ -268,21 +282,24 @@ fn handle(msg: &Value) -> Option<Value> {
                 .and_then(Value::as_str)
                 .unwrap_or_default();
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            let (text, error) = match TOOLS.iter().find(|t| t.name == name) {
-                Some(t) => match call(t, &args) {
-                    Ok(text) => (text, false),
-                    Err(e) => (e, true),
-                },
-                None => (format!("unknown tool {name}"), true),
+            let Some(tool) = TOOLS.iter().find(|t| t.name == name) else {
+                return Some(error(&id, -32602, format!("unknown tool {name}")));
+            };
+            if !args.is_object() {
+                return Some(error(&id, -32602, "arguments must be an object".into()));
+            }
+            // A failed search is a result the model should see, not a
+            // protocol error.
+            let (text, failed) = match call(tool, &args) {
+                Ok(text) => (text, false),
+                Err(e) => (e, true),
             };
             reply(
                 &id,
-                json!({"content": [{"type": "text", "text": text}], "isError": error}),
+                json!({"content": [{"type": "text", "text": text}], "isError": failed}),
             )
         }
-        _ => {
-            json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": format!("unknown method {method}")}})
-        }
+        _ => error(&id, -32601, format!("unknown method {method}")),
     })
 }
 
@@ -378,5 +395,20 @@ mod tests {
         );
         let bad = handle(&json!({"jsonrpc": "2.0", "id": 3, "method": "nope"})).unwrap();
         assert_eq!(bad["error"]["code"], -32601);
+        let tool = handle(
+            &json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": "nope"}}),
+        )
+        .unwrap();
+        assert_eq!(tool["error"]["code"], -32602);
+        let no_method = handle(&json!({"jsonrpc": "2.0", "id": 6})).unwrap();
+        assert_eq!(no_method["error"]["code"], -32600);
+        let old = handle(&json!({"jsonrpc": "2.0", "id": 7, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}})).unwrap();
+        assert_eq!(old["result"]["protocolVersion"], "2024-11-05");
+        let future = handle(&json!({"jsonrpc": "2.0", "id": 8, "method": "initialize", "params": {"protocolVersion": "2099-01-01"}})).unwrap();
+        assert_eq!(future["result"]["protocolVersion"], VERSIONS[0]);
+        assert_eq!(
+            list["result"]["tools"][0]["annotations"]["readOnlyHint"],
+            true
+        );
     }
 }
