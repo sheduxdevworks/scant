@@ -379,7 +379,9 @@ fn parse(tool: Tool, args: &[String], from: Search, cwd: &Path) -> Option<Found>
         args.push("--".into());
     }
     args.push(pattern);
-    args.extend(positional.into_iter().filter(|p| p != "."));
+    if positional != ["."] {
+        args.extend(positional);
+    }
     Some(Found { args })
 }
 
@@ -669,6 +671,10 @@ mod tests {
             Some("scant -l TODO '{}'")
         );
         assert_eq!(bash("ls | xargs grep foo").as_deref(), Some("scant foo"));
+        assert_eq!(
+            bash("grep -rn foo src .").as_deref(),
+            Some("scant foo src .")
+        );
         assert_eq!(
             bash(r#"bash -c "rg foo src""#).as_deref(),
             Some("scant foo src")
