@@ -25,6 +25,8 @@ const IO_TIMEOUT: Duration = Duration::from_secs(2);
 struct State {
     index: Index,
     dirty: HashSet<String>,
+    /// Events seen while a rebuild runs. They stay dirty after the swap.
+    pending: Option<HashSet<String>>,
     invalid: bool,
     last_used: Instant,
 }
@@ -110,9 +112,12 @@ pub fn serve(root: &Path) -> Result<(), String> {
     let sock = index::socket_path(&root);
     let _ = fs::remove_file(&sock);
     let listener = UnixListener::bind(&sock).map_err(|e| e.to_string())?;
+    // Edits made while no daemon ran are not in any event stream, so seed them now.
+    let dirty: HashSet<String> = index.stale_paths().into_iter().collect();
     let state: Shared = Arc::new(Mutex::new(State {
         index,
-        dirty: HashSet::new(),
+        dirty,
+        pending: None,
         invalid: false,
         last_used: Instant::now(),
     }));
@@ -191,6 +196,13 @@ fn on_event(state: &Shared, root: &Path, res: notify::Result<notify::Event>) {
     }
 }
 
+fn note(st: &mut State, rel: String) {
+    if let Some(pending) = st.pending.as_mut() {
+        pending.insert(rel.clone());
+    }
+    st.dirty.insert(rel);
+}
+
 fn mark(st: &mut State, root: &Path, path: &Path) {
     let Ok(rel) = path.strip_prefix(root) else { return };
     let noisy = rel.components().any(|c| {
@@ -205,7 +217,7 @@ fn mark(st: &mut State, root: &Path, path: &Path) {
         for entry in ignore::WalkBuilder::new(path).build().flatten() {
             if entry.file_type().is_some_and(|t| t.is_file()) {
                 if let Ok(r) = entry.path().strip_prefix(root) {
-                    st.dirty.insert(r.to_string_lossy().into_owned());
+                    note(st, r.to_string_lossy().into_owned());
                     added += 1;
                 }
             }
@@ -215,7 +227,7 @@ fn mark(st: &mut State, root: &Path, path: &Path) {
             }
         }
     } else {
-        st.dirty.insert(rel.to_string_lossy().into_owned());
+        note(st, rel.to_string_lossy().into_owned());
     }
 }
 
@@ -223,22 +235,33 @@ fn mark(st: &mut State, root: &Path, path: &Path) {
 fn upkeep(state: &Shared, root: &Path) {
     loop {
         std::thread::sleep(Duration::from_secs(2));
-        let (idle, snapshot, needs_rebuild) = {
-            let st = lock(state);
+        let (idle, needs_rebuild) = {
+            let mut st = lock(state);
             let needs = st.invalid || st.dirty.len() > REBUILD_AFTER_DIRTY;
-            (st.last_used.elapsed() > IDLE_EXIT, st.dirty.clone(), needs)
+            if needs {
+                st.pending = Some(HashSet::new());
+            }
+            (st.last_used.elapsed() > IDLE_EXIT, needs)
         };
         if idle {
             let _ = fs::remove_file(index::socket_path(root));
             std::process::exit(0);
         }
-        if needs_rebuild && index::build(root).is_ok() {
-            if let Some(fresh) = Index::load_root(root) {
-                let mut st = lock(state);
-                st.index = fresh;
-                st.dirty.retain(|p| !snapshot.contains(p));
-                st.invalid = false;
-            }
+        if needs_rebuild {
+            rebuild(state, root);
         }
+    }
+}
+
+/// Build a fresh index, then swap it in. Files changed during the build stay dirty.
+fn rebuild(state: &Shared, root: &Path) {
+    let fresh = index::build(root).ok().and_then(|_| Index::load_root(root));
+    let stale: HashSet<String> = fresh.as_ref().map(|f| f.stale_paths().into_iter().collect()).unwrap_or_default();
+    let mut st = lock(state);
+    let pending = st.pending.take().unwrap_or_default();
+    if let Some(index) = fresh {
+        st.index = index;
+        st.dirty = stale.into_iter().chain(pending).collect();
+        st.invalid = false;
     }
 }

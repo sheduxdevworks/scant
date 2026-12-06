@@ -100,6 +100,7 @@ impl Args {
                 skip_noise: limits.skip_noise,
             },
             use_index: !self.no_index,
+            exact: self.all || self.count || self.files,
             limits,
         }
     }

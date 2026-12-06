@@ -12,14 +12,16 @@ Plain grep and rg print every match, repeat the path on every line, and dump min
 - skips binaries, minified files, lockfiles, build output, files over 1 MB, and reports how many
 - no colors, no decoration
 
-## Index and daemon (optional)
-`scant --build-index=ROOT` writes a trigram index to `ROOT/.scant/` that covers every folder below ROOT. Format: ASCII case folded trigrams, file level postings, Golomb-Rice coded gaps, front coded paths. Measured on a 2.8 GB tree with 145k files: index 93 MB (3.3 percent of source), build 7 s. A 59 MB tree gives about 2 MB.
+## Big trees
+`scant --build-index=ROOT` writes a trigram index to `ROOT/.scant/` covering every folder below ROOT. `scant --daemon=ROOT` keeps it in memory and watches the tree with inotify. Searches then skip the directory walk and read only candidate files.
 
-`scant --daemon=ROOT` keeps the index in memory (about 140 MB for that 2.8 GB tree) and watches the tree with inotify. Searches then skip the directory walk and read only the candidate files. Same tree, same queries: 30 to 105 ms with the daemon against 240 to 360 ms without. Results matched `--no-index` on every query tried.
+Measured on a 2.8 GB tree with 145k files. Index 93 MB (3.3 percent of source). Searches take 3 to 10 ms with the daemon and 240 to 360 ms without. A 59 MB tree gets a 1 to 2 MB index.
 
-Correctness rules: files changed or created since the build are always searched directly, and the daemon answers "no help" (plain search) whenever its watcher loses events. The daemon exits after 30 idle minutes. `scant --daemon-stop=ROOT` stops it. `--no-index` ignores both.
+Correctness rules. Files changed or created since the build, including edits made while no daemon ran, are always scanned directly. If the watcher loses events the daemon says so and the search falls back to the normal path. The daemon exits after 30 idle minutes. `--no-index` ignores both.
 
-Limit: queries whose literals are all very common trigrams, or with no literal at all, cannot be narrowed and fall back to a normal search.
+Early stop. On the daemon path scanning stops once the output caps are comfortably filled and the footer says `partial`. `-c`, `-l` and `--all` stay exact.
+
+Why the index is this size and what was ruled out is in DESIGN.md.
 
 ## Install
 ```

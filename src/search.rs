@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{fs, sync::mpsc, sync::Arc};
 
+const BIG_TREE_FILES: usize = 20_000;
+
 #[derive(Clone, Copy)]
 pub struct Limits {
     pub max: usize,
@@ -25,6 +27,8 @@ pub struct Query {
     pub case_insensitive: bool,
     pub walk: WalkSpec,
     pub use_index: bool,
+    /// Counts and file lists must be complete, so no early stop.
+    pub exact: bool,
     pub limits: Limits,
 }
 
@@ -51,6 +55,10 @@ pub struct Skipped {
 pub struct Report {
     pub files: Vec<FileResult>,
     pub skipped: Skipped,
+    /// Scanning stopped once the output caps were comfortably filled.
+    pub partial: bool,
+    /// Large tree searched the slow way with no index in place.
+    pub suggest_index: bool,
 }
 
 impl Report {
@@ -95,13 +103,16 @@ pub fn run(q: &Query) -> Result<Report, String> {
     let limits = q.limits;
     let walker = walk::parallel(&q.walk)?;
     let (tx, rx) = mpsc::channel();
+    let seen = AtomicUsize::new(0);
     walker.run(|| {
         let tx = tx.clone();
+        let seen = &seen;
         let re = Arc::clone(&re);
         let view = Arc::clone(&view);
         Box::new(move |entry| {
             if let Ok(e) = entry {
                 if e.file_type().is_some_and(|t| t.is_file()) {
+                    seen.fetch_add(1, Ordering::Relaxed);
                     let _ = tx.send(scan(e.path(), e.path(), &re, &limits, view.as_ref().as_ref()));
                 }
             }
@@ -109,11 +120,13 @@ pub fn run(q: &Query) -> Result<Report, String> {
         })
     });
     drop(tx);
-    Ok(finish(rx))
+    let mut report = finish(rx);
+    report.suggest_index = view.is_none() && q.use_index && seen.load(Ordering::Relaxed) > BIG_TREE_FILES;
+    Ok(report)
 }
 
 fn finish(outcomes: impl IntoIterator<Item = Scan>) -> Report {
-    let mut report = Report { files: Vec::new(), skipped: Skipped::default() };
+    let mut report = Report { files: Vec::new(), skipped: Skipped::default(), partial: false, suggest_index: false };
     for outcome in outcomes {
         match outcome {
             Scan::Found(f) => report.files.push(f),
@@ -153,21 +166,30 @@ fn scan_list(q: &Query, re: &Regex, found: daemon::Candidates) -> Result<Report,
         })
         .collect();
     let next = AtomicUsize::new(0);
+    let hits = AtomicUsize::new(0);
+    let enough = if q.exact { usize::MAX } else { q.limits.max.saturating_mul(2) };
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
     let (tx, rx) = mpsc::channel();
     std::thread::scope(|s| {
         for _ in 0..threads {
             let tx = tx.clone();
-            let (jobs, next, limits) = (&jobs, &next, &q.limits);
+            let (jobs, next, hits, limits) = (&jobs, &next, &hits, &q.limits);
             s.spawn(move || {
-                while let Some((abs, shown)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    let _ = tx.send(scan(abs, shown, re, limits, None));
+                while hits.load(Ordering::Relaxed) < enough {
+                    let Some((abs, shown)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) else { break };
+                    let outcome = scan(abs, shown, re, limits, None);
+                    if let Scan::Found(f) = &outcome {
+                        hits.fetch_add(f.count.min(limits.per_file), Ordering::Relaxed);
+                    }
+                    let _ = tx.send(outcome);
                 }
             });
         }
     });
     drop(tx);
-    Ok(finish(rx))
+    let mut report = finish(rx);
+    report.partial = next.load(Ordering::Relaxed) < jobs.len();
+    Ok(report)
 }
 
 fn build_regex(q: &Query) -> Result<Regex, String> {

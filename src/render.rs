@@ -11,6 +11,12 @@ pub fn render(report: &Report, output: &Output) -> String {
         Output::Hits { max, budget_chars } => render_hits(report, *max, *budget_chars, &mut out),
     }
     skipped_line(&report.skipped, &mut out);
+    if report.partial {
+        out.push_str("partial: stopped early, counts are lower bounds (use -c, -l or --all for exact)\n");
+    }
+    if report.suggest_index {
+        out.push_str("hint: big tree, for faster searches run once: scant --build-index=. && scant --daemon=.\n");
+    }
     out
 }
 

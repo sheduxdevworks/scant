@@ -1,36 +1,30 @@
 ---
 name: scant
-description: Use for every code or text search in a repo instead of grep or rg. Returns capped, grouped, line-trimmed results so searches cost few tokens. Use when asked where something is defined, used, or mentioned.
+description: Use for every code or text search in a repo instead of grep or rg. Returns capped, grouped, line-trimmed results (about 1200 tokens max) and gets very fast on big trees with the optional daemon. Use when asked where something is defined, used, or mentioned.
 ---
 
 # scant
 
-Token-lean search CLI. Output is grouped by file, capped, and trimmed by default.
+Search command for agents. Output is small by default, so one call rarely floods the context.
 
-## Workflow
-1. Start narrow: `scant "pattern" path`. Smart case is on, so lowercase means case insensitive.
-2. Need only names? `scant -l "pattern"`. Need only volume? `scant -c "pattern"`.
-3. Too many hits? Narrow with `-t rust`, `-g '*.ts'`, `-g '!tests/**'`, `-w`, or `-F` for literals.
-4. Footer says `+N matches in M more files`? Narrow the query. Use `-n 200` or `--all` only when you truly need every hit.
-5. Read the hit files with a file reader. Do not rerun a wide search to see more.
+## Default
+`scant "pattern" [path]` searches the tree. Smart case, regex, respects .gitignore, skips binaries, lockfiles, minified files and build output.
 
-## Output
-```
-src/search.rs
-105:let mut wb = WalkBuilder::new(&q.roots[0]);
-  +3 more
-skipped: 8 large, 9 generated
-```
-File header once, then `line:text`. `+N more` means hits cut by the per-file cap (`-m`).
+Need a count or a file list, not lines? Use `-c` or `-l`. They are exact and cheap.
+Too many hits? Narrow the query. Add `-t rust`, `-g '*.ts'`, `-w`, or `-F` for a literal. Do not raise limits first.
 
-## Defaults
-- 40 matches total, 5 per file, 140 chars per line (window centered on the match), about 1200 tokens of output (`-b`).
-- Files with definitions (`fn`, `class`, `struct`, ...) come first, then the densest files. Inside a file, definitions beat call sites when the per-file cap cuts.
-- Skips .gitignore paths, node_modules, target, dist, build, binaries, minified files, lockfiles, files over 1 MB. The `skipped:` line reports counts.
-- Exit code 0 match, 1 none, 2 error.
+## Big trees
+If the footer says `hint: big tree`, run once in the repo root:
+`scant --build-index=. && scant --daemon=.`
+Later searches take a few milliseconds. The daemon stops itself after 30 idle minutes. `scant --daemon-stop=.` stops it now.
 
-## Speed on big trees
-Build once, then start the daemon: `scant --build-index=.` then `scant --daemon=.`. Later searches under that root get faster and stay correct. `--no-index` turns it off.
+## Reading the footer
+- `+N more` after a file means more hits in that file were cut. Read the file instead of searching again.
+- `+N matches in M more files` means the output budget ran out. Narrow the query.
+- `partial:` means scanning stopped early. Counts are lower bounds. Use `-c` or `--all` for exact numbers.
+- `skipped:` lists files ignored as noise.
 
-## Flags
-`-F` literal, `-i` ignore case, `-s` case sensitive, `-w` word, `-g` glob, `-t` type, `-n` total cap, `-m` per-file cap, `-W` line width, `-c` counts, `-l` files, `--hidden`, `--no-ignore`, `--all`.
+Definitions (`fn`, `class`, `struct`...) are listed first, then the densest files.
+
+## Exit codes
+0 match, 1 no match, 2 error.

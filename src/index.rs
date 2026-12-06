@@ -400,8 +400,28 @@ impl Index {
     /// Relative paths of files the plan allows. None means every file.
     pub fn candidate_rels(&self, plan: &Plan) -> Option<Vec<&str>> {
         let allowed = self.candidates(plan)?;
-        let rels = self.files.iter().zip(allowed).filter(|(_, ok)| *ok).map(|(e, _)| e.rel.as_str());
-        Some(rels.collect())
+        let rels = self.files.iter().zip(allowed).filter(|(e, ok)| *ok || e.flag == FLAG_ALWAYS_SCAN);
+        Some(rels.map(|(e, _)| e.rel.as_str()).collect())
+    }
+
+    /// Files that differ from the index right now: new, changed, or too fresh to trust.
+    pub fn stale_paths(&self) -> Vec<String> {
+        let Ok(listed) = list_files(&self.root) else { return Vec::new() };
+        listed
+            .into_iter()
+            .filter(|(rel, size, mtime)| match self.files.binary_search_by(|e| e.rel.as_str().cmp(rel)) {
+                Ok(i) => !self.unchanged(&self.files[i], *size, *mtime),
+                Err(_) => true,
+            })
+            .map(|(rel, _, _)| rel)
+            .collect()
+    }
+
+    fn unchanged(&self, e: &Entry, size: u64, mtime: u64) -> bool {
+        e.mtime == mtime
+            && u64::from(e.size) == size.min(u64::from(u32::MAX))
+            && mtime + FRESH_NS < self.built_at
+            && e.flag != FLAG_ALWAYS_SCAN
     }
 
     /// Nearest index at or above start.
@@ -472,8 +492,7 @@ impl Index {
         let Some(rel) = abs.strip_prefix(&self.root).ok().and_then(|p| p.to_str()) else { return false };
         let Ok(id) = self.files.binary_search_by(|e| e.rel.as_str().cmp(rel)) else { return false };
         let e = &self.files[id];
-        let m = mtime_ns(meta);
-        if e.mtime != m || u64::from(e.size) != meta.len().min(u64::from(u32::MAX)) || m + FRESH_NS >= self.built_at || e.flag == FLAG_ALWAYS_SCAN {
+        if !self.unchanged(e, meta.len(), mtime_ns(meta)) {
             return false;
         }
         e.flag != 0 || allowed.is_some_and(|a| !a[id])
@@ -509,3 +528,56 @@ fn intersect(a: &[u32], b: &[u32]) -> Vec<u32> {
     out
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn roundtrip(ids: &[u32]) {
+        let mut blob = Vec::new();
+        encode_list(&mut blob, ids);
+        let index = Index {
+            root: PathBuf::new(),
+            built_at: 0,
+            files: Vec::new(),
+            stops: Vec::new(),
+            keys: vec![1],
+            offsets: vec![0, blob.len() as u32],
+            postings: blob,
+        };
+        assert_eq!(index.decode(0), ids);
+    }
+
+    #[test]
+    fn rice_roundtrip_edge_cases() {
+        roundtrip(&[0]);
+        roundtrip(&[7]);
+        roundtrip(&[0, 1, 2, 3, 4, 5]);
+        roundtrip(&[3, 900_000, 900_001]);
+        roundtrip(&[0, 100, 5_000, 5_001, 4_000_000]);
+        let dense: Vec<u32> = (0..5000).collect();
+        roundtrip(&dense);
+        let sparse: Vec<u32> = (0..200).map(|i| i * 21_000).collect();
+        roundtrip(&sparse);
+    }
+
+    #[test]
+    fn stale_paths_sees_edits_made_while_no_daemon_ran() {
+        let dir = std::env::temp_dir().join(format!("scant-stale-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("same.txt"), "unchanged content here").unwrap();
+        fs::write(dir.join("edit.txt"), "before edit text").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(2300));
+        build(&dir).unwrap();
+        let index = Index::load_root(&dir).unwrap();
+        assert!(index.stale_paths().is_empty());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        fs::write(dir.join("edit.txt"), "after edit text, longer now").unwrap();
+        fs::write(dir.join("new.txt"), "brand new file").unwrap();
+        let mut stale = index.stale_paths();
+        stale.sort();
+        assert_eq!(stale, vec!["edit.txt".to_string(), "new.txt".to_string()]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
