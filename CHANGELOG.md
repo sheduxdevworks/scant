@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+* The daemon no longer fails when the file watcher is unavailable or at its limit. It polls the disk every 14 seconds instead. `SCANT_NO_WATCH=1` forces this mode.
+
 ## 0.1.0
 
 First release.

@@ -70,7 +70,9 @@ No. The daemon listens on 127.0.0.1 only and requires a random token that sits i
 
 In a `.scant` folder in the root you indexed. Delete it any time.
 
-## It says the daemon did not come up
+## What if the file watcher limit is reached
+
+The daemon still starts. It falls back to checking the disk against the index every 14 seconds, so results stay correct and edits are picked up a little later. To raise the limit on Linux, see `cat /proc/sys/fs/inotify/max_user_watches`. Set `SCANT_NO_WATCH=1` to force this polling mode.
 
 Usually the OS file watcher limit. On Linux check `cat /proc/sys/fs/inotify/max_user_watches`. Searches still work without the daemon.
 
