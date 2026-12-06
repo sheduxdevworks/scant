@@ -123,6 +123,7 @@ footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--mut);fon
   <div class="steps">
     <div class="step"><b>Install</b>One command, checksum verified.<code>curl -fsSL https://sheduxdevworks.github.io/scant/install.sh | sh</code></div>
     <div class="step"><b>Teach your agent</b>Writes the 40 line skill for Claude Code.<code>scant --install-skill</code></div>
+<div class="step"><b>Make it stick</b>A Claude Code hook turns every grep and rg file search into scant.<code>scant --install-hook</code></div>
     <div class="step"><b>Search</b>Small, ranked, capped output.<code>scant "fn main" .</code></div>
   </div>
 </section>
@@ -152,7 +153,7 @@ vendor/wasip3-0.7.0+wasi-0.3.0/src/imports.rs
    - Rust users: cargo binstall scant
    Make sure the install folder is on PATH, then run scant --version again.
 2. Teach yourself to use it.
-   - Claude Code: run scant --install-skill.
+   - Claude Code: run scant --install-skill and scant --install-hook. The hook makes every grep and rg search go to scant from now on.
    - Any other agent: run scant --print-skill and add the output to my rules file (AGENTS.md, CLAUDE.md, .cursorrules or your system prompt).
 3. From now on use scant "pattern" [path] instead of grep or rg. Use -c for counts, -l for file names, -t rust or -g '*.ts' to narrow, -C 3 for context, --json when you need to parse the result. Read the footer, it tells you what was cut.
 4. Nothing else is needed. On a repository with more than 20,000 files scant builds a small cache after the first search. For the fastest searches there, run once in its root scant --build-index=. &amp;&amp; scant --daemon=.
