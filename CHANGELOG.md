@@ -10,6 +10,8 @@
 
 * `--callees` places a callee at the definition nearest the caller instead of the first one in path order.
 
+* MCP. The server agrees on the protocol version (2024-11-05, 2025-03-26 or 2025-06-18), marks every tool read only, and answers an unknown tool or bad arguments with JSON-RPC error -32602 and a request without a method with -32600.
+
 * The MCP server refuses `path` and `file` arguments outside the folder it serves. Cache folders are created owner only (0700) on Unix, and older ones are tightened on the next build.
 
 ## 0.2.0

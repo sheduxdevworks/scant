@@ -64,7 +64,7 @@ claude mcp add scant -- scant --mcp
 
 Other clients take the same command in their MCP settings, `{"command": "scant", "args": ["--mcp"]}`.
 
-The server answers only about the folder it was started in. A `path` or `file` outside it, given with `..`, as an absolute path or through a symlink, comes back as a tool error.
+It speaks MCP 2024-11-05, 2025-03-26 and 2025-06-18 and marks every tool read only. The server answers only about the folder it was started in. A `path` or `file` outside it, given with `..`, as an absolute path or through a symlink, comes back as a tool error.
 
 ## Measured against Graphify
 
