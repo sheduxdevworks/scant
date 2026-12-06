@@ -37,7 +37,8 @@ fn scant(dir: &PathBuf, args: &[&str]) -> String {
         "{args:?}: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    String::from_utf8(out.stdout).unwrap()
+    // Windows prints its own separator, the checks below use /.
+    String::from_utf8(out.stdout).unwrap().replace('\\', "/")
 }
 
 #[test]
@@ -122,7 +123,9 @@ fn mcp_session() {
         .unwrap()
         .write_all((input.join("\n") + "\n").as_bytes())
         .unwrap();
-    let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+    let out = String::from_utf8(child.wait_with_output().unwrap().stdout)
+        .unwrap()
+        .replace("\\\\", "/");
     let lines: Vec<serde_json::Value> = out
         .lines()
         .map(|l| serde_json::from_str(l).unwrap())
