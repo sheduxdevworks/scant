@@ -162,3 +162,14 @@ fn no_cache_flag_and_env_skip_the_cache() {
     assert!(!String::from_utf8_lossy(&out.stderr).contains("warm"));
     assert!(String::from_utf8_lossy(&out.stdout).contains("f7.rs"));
 }
+
+#[cfg(unix)]
+#[test]
+fn cache_built_through_a_symlink_is_used_from_the_real_path() {
+    let t = Tree::new("link");
+    let link = t.dir.parent().unwrap().join("link");
+    std::os::unix::fs::symlink(&t.dir, &link).unwrap();
+    let out = t.scant(&[&format!("--refresh-cache={}", link.display())]);
+    assert!(out.status.success());
+    assert!(t.search_warm("item_7").contains("f7.rs"));
+}

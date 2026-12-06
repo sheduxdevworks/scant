@@ -80,6 +80,16 @@ fn cache_home() -> Option<PathBuf> {
     base.map(|d| d.join("scant"))
 }
 
+/// The path a root is known by: symlinks resolved on Unix, so a tree reached
+/// through two paths (macOS /var and /private/var) shares one cache.
+fn root_key(root: &Path) -> std::io::Result<PathBuf> {
+    #[cfg(unix)]
+    if let Ok(p) = fs::canonicalize(root) {
+        return Ok(p);
+    }
+    std::path::absolute(root)
+}
+
 /// One folder per absolute root, named by a hash of the path.
 fn store_dir(root_abs: &Path) -> Option<PathBuf> {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -462,7 +472,7 @@ fn selective(plan: &Plan) -> bool {
 /// that stops after a few hits walks when many files may match, because the
 /// walk finds those hits sooner.
 pub fn route(root: &Path, plan: Plan, early_stop: bool) -> Route {
-    let Some((root_abs, dir)) = std::path::absolute(root)
+    let Some((root_abs, dir)) = root_key(root)
         .ok()
         .and_then(|abs| store_dir(&abs).map(|d| (abs, d)))
     else {
@@ -491,7 +501,7 @@ pub fn route(root: &Path, plan: Plan, early_stop: bool) -> Route {
 
 /// Base and delta merged, as they are on disk.
 fn load_view(root: &Path, plan: Plan) -> Option<View> {
-    let root_abs = std::path::absolute(root).ok()?;
+    let root_abs = root_key(root).ok()?;
     let dir = store_dir(&root_abs)?;
     let base = Base::load(&dir, &root_abs)?;
     let allowed = eval_base(&base, &plan, &mut HashMap::new());
@@ -881,7 +891,7 @@ pub fn save_walk(root: &Path, started: u64, walked: Walked, old: Option<&View>) 
     if walked.broken {
         return false;
     }
-    let Ok(root_abs) = std::path::absolute(root) else {
+    let Ok(root_abs) = root_key(root) else {
         return false;
     };
     let Some(dir) = store_dir(&root_abs) else {
@@ -963,7 +973,7 @@ const LOCK_STALE_SECS: u64 = 300;
 /// Starts a background process that builds the cache of a root, unless one
 /// is already running. True when a build is running or was started.
 pub fn request_rebuild(root: &Path) -> bool {
-    let (Ok(root_abs), Ok(exe)) = (std::path::absolute(root), std::env::current_exe()) else {
+    let (Ok(root_abs), Ok(exe)) = (root_key(root), std::env::current_exe()) else {
         return false;
     };
     let Some(dir) = store_dir(&root_abs) else {
@@ -1042,7 +1052,7 @@ fn sign_file(path: &Path, old: Option<Known>, signer: &mut Signer) -> Option<Fac
 /// Walks a root and writes a new base: the body of the background builder.
 pub fn rebuild(root: &Path) -> Result<String, String> {
     lower_priority();
-    let root = std::path::absolute(root).map_err(|e| e.to_string())?;
+    let root = root_key(root).map_err(|e| e.to_string())?;
     let lock = store_dir(&root).map(|d| d.join(LOCK_FILE));
     let old = load_view(&root, Plan::Any);
     let started = now_ns();
