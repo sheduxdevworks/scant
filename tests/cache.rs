@@ -168,7 +168,9 @@ fn random_queries_match_a_plain_scan() {
             .map(String::from)
             .collect();
         files.sort();
-        (files, String::from_utf8_lossy(&out.stderr).contains("warm"))
+        let err = String::from_utf8_lossy(&out.stderr);
+        // Which fast path answered: the warm cache or the index.
+        (files, err.contains("warm") || err.contains("index: "))
     };
     let mut checked = 0;
     let mut warm = 0;
@@ -184,11 +186,14 @@ fn random_queries_match_a_plain_scan() {
     assert!(warm > 60, "the cache answered only {warm} of 150 queries");
     // The same queries through the trigram index.
     assert!(t.scant(&["--build-index=."]).status.success());
+    let mut used = 0;
     for (pattern, flags) in &queries {
-        let (indexed, _) = run(pattern, flags, &[]);
+        let (indexed, by_index) = run(pattern, flags, &[]);
         let (plain, _) = run(pattern, flags, &["--no-index", "--no-cache"]);
+        used += usize::from(by_index);
         assert_eq!(indexed, plain, "index, query {pattern:?} {flags:?}");
     }
+    assert!(used > 60, "the index narrowed only {used} of 150 queries");
 }
 
 #[cfg(unix)]
