@@ -1,15 +1,10 @@
-use ignore::{overrides::OverrideBuilder, types::TypesBuilder, WalkBuilder, WalkState};
+use crate::index::Index;
+use crate::noise::{self, Reason};
+use crate::plan;
+use crate::walk::{self, WalkSpec};
+use ignore::WalkState;
 use regex::bytes::{Regex, RegexBuilder};
-use std::{fs, path::{Path, PathBuf}, sync::mpsc, sync::Arc};
-
-const BINARY_PROBE: usize = 8192;
-const MINIFIED_AVG_LINE: usize = 400;
-const SKIP_DIRS: [&str; 8] = [
-    "node_modules", "target", "dist", "build", ".git", ".next", "__pycache__", ".venv",
-];
-const SKIP_SUFFIXES: [&str; 8] = [
-    ".lock", ".min.js", ".min.css", ".map", "package-lock.json", "pnpm-lock.yaml", "go.sum", ".bun.lockb",
-];
+use std::{fs, path::Path, sync::mpsc, sync::Arc};
 
 #[derive(Clone, Copy)]
 pub struct Limits {
@@ -25,11 +20,8 @@ pub struct Limits {
 pub struct Query {
     pub regex: String,
     pub case_insensitive: bool,
-    pub roots: Vec<PathBuf>,
-    pub globs: Vec<String>,
-    pub types: Vec<String>,
-    pub hidden: bool,
-    pub use_ignore: bool,
+    pub walk: WalkSpec,
+    pub use_index: bool,
     pub limits: Limits,
 }
 
@@ -64,31 +56,47 @@ impl Report {
     }
 }
 
-enum Reason {
-    Binary,
-    Minified,
-    Large,
-    Generated,
-}
-
 enum Scan {
     Miss,
     Skip(Reason),
     Found(FileResult),
 }
 
+/// An index plus the candidate files its plan allows for this query.
+struct IndexView {
+    index: Index,
+    allowed: Option<Vec<bool>>,
+}
+
+impl IndexView {
+    fn open(q: &Query) -> Option<IndexView> {
+        if !q.use_index || !q.walk.matches_index_rules() || q.limits.max_bytes != noise::MAX_BYTES {
+            return None;
+        }
+        let index = Index::find(&q.walk.roots[0])?;
+        let allowed = index.candidates(&plan::plan(&q.regex, q.case_insensitive));
+        Some(IndexView { index, allowed })
+    }
+
+    fn rules_out(&self, path: &Path, meta: &fs::Metadata) -> bool {
+        std::path::absolute(path).is_ok_and(|abs| self.index.can_skip(&abs, meta, self.allowed.as_deref()))
+    }
+}
+
 pub fn run(q: &Query) -> Result<Report, String> {
     let re = Arc::new(build_regex(q)?);
+    let view = Arc::new(IndexView::open(q));
     let limits = q.limits;
-    let walker = build_walker(q)?;
+    let walker = walk::parallel(&q.walk)?;
     let (tx, rx) = mpsc::channel();
     walker.run(|| {
         let tx = tx.clone();
         let re = Arc::clone(&re);
+        let view = Arc::clone(&view);
         Box::new(move |entry| {
             if let Ok(e) = entry {
                 if e.file_type().is_some_and(|t| t.is_file()) {
-                    let _ = tx.send(scan(e.path(), &re, &limits));
+                    let _ = tx.send(scan(e.path(), &re, &limits, view.as_ref().as_ref()));
                 }
             }
             WalkState::Continue
@@ -119,55 +127,24 @@ fn build_regex(q: &Query) -> Result<Regex, String> {
         .map_err(|e| e.to_string())
 }
 
-fn build_walker(q: &Query) -> Result<ignore::WalkParallel, String> {
-    let mut wb = WalkBuilder::new(&q.roots[0]);
-    for p in &q.roots[1..] {
-        wb.add(p);
-    }
-    wb.hidden(!q.hidden).git_ignore(q.use_ignore).git_global(q.use_ignore).git_exclude(q.use_ignore);
-    if q.limits.skip_noise {
-        wb.filter_entry(|e| {
-            let is_dir = e.file_type().is_some_and(|t| t.is_dir());
-            !(is_dir && e.depth() > 0 && SKIP_DIRS.contains(&e.file_name().to_string_lossy().as_ref()))
-        });
-    }
-    if !q.globs.is_empty() {
-        let mut ob = OverrideBuilder::new(".");
-        for g in &q.globs {
-            ob.add(g).map_err(|e| e.to_string())?;
-        }
-        wb.overrides(ob.build().map_err(|e| e.to_string())?);
-    }
-    if !q.types.is_empty() {
-        let mut tb = TypesBuilder::new();
-        tb.add_defaults();
-        for t in &q.types {
-            tb.select(t);
-        }
-        wb.types(tb.build().map_err(|e| e.to_string())?);
-    }
-    Ok(wb.build_parallel())
-}
-
-fn scan(path: &Path, re: &Regex, lim: &Limits) -> Scan {
-    if lim.skip_noise && is_generated(path) {
+fn scan(path: &Path, re: &Regex, lim: &Limits, view: Option<&IndexView>) -> Scan {
+    if lim.skip_noise && noise::is_generated(path) {
         return Scan::Skip(Reason::Generated);
     }
-    match fs::metadata(path) {
-        Ok(m) if m.len() > lim.max_bytes => return Scan::Skip(Reason::Large),
-        Err(_) => return Scan::Miss,
-        Ok(_) => {}
+    let Ok(meta) = fs::metadata(path) else { return Scan::Miss };
+    if meta.len() > lim.max_bytes {
+        return Scan::Skip(Reason::Large);
+    }
+    if view.is_some_and(|v| v.rules_out(path, &meta)) {
+        return Scan::Miss;
     }
     let Ok(data) = fs::read(path) else { return Scan::Miss };
     if !re.is_match(&data) {
         return Scan::Miss;
     }
     if lim.skip_noise {
-        if memchr::memchr(0, &data[..data.len().min(BINARY_PROBE)]).is_some() {
-            return Scan::Skip(Reason::Binary);
-        }
-        if data.len() / (memchr::memchr_iter(b'\n', &data).count() + 1) > MINIFIED_AVG_LINE {
-            return Scan::Skip(Reason::Minified);
+        if let Some(reason) = noise::classify(&data) {
+            return Scan::Skip(reason);
         }
     }
     collect(path, &data, re, lim)
@@ -245,11 +222,6 @@ fn is_definition(line: &[u8]) -> bool {
         rest = &rest[p.len()..];
     }
     DEF_KEYWORDS.iter().any(|k| rest.starts_with(k))
-}
-
-fn is_generated(path: &Path) -> bool {
-    let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-    SKIP_SUFFIXES.iter().any(|s| name.ends_with(s))
 }
 
 fn window(line: &[u8], match_start: usize, width: usize) -> String {

@@ -265,6 +265,7 @@ dependencies = [
  "ignore",
  "memchr",
  "regex",
+ "regex-syntax",
 ]
 
 [[package]]

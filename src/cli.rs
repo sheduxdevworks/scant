@@ -1,4 +1,5 @@
 use crate::search::{Limits, Query};
+use crate::walk::WalkSpec;
 use clap::Parser;
 use std::path::PathBuf;
 
@@ -6,7 +7,8 @@ use std::path::PathBuf;
 #[command(name = "scant", version, about = "Token-lean code search")]
 pub struct Args {
     /// Regex (or literal with -F). Smart case unless -i or -s is given.
-    pub pattern: String,
+    #[arg(required_unless_present = "build_index")]
+    pub pattern: Option<String>,
     /// Files or directories to search.
     #[arg(default_value = ".")]
     pub paths: Vec<PathBuf>,
@@ -52,6 +54,12 @@ pub struct Args {
     /// Ignore .gitignore rules and built-in skip lists.
     #[arg(long)]
     pub no_ignore: bool,
+    /// Build a trigram index of ROOT (default .). Later searches below it skip files the index rules out.
+    #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = ".", value_name = "ROOT")]
+    pub build_index: Option<PathBuf>,
+    /// Do not use an existing index.
+    #[arg(long)]
+    pub no_index: bool,
     /// Remove every cap: no match limit, no line cut, no file skipping.
     #[arg(long)]
     pub all: bool,
@@ -65,20 +73,26 @@ pub enum Output {
 
 impl Args {
     pub fn query(&self) -> Query {
-        let mut regex = if self.fixed { regex::escape(&self.pattern) } else { self.pattern.clone() };
+        let pattern = self.pattern.clone().unwrap_or_default();
+        let mut regex = if self.fixed { regex::escape(&pattern) } else { pattern.clone() };
         if self.word {
             regex = format!(r"\b(?:{regex})\b");
         }
-        let smart = !self.case_sensitive && !self.pattern.chars().any(char::is_uppercase);
+        let smart = !self.case_sensitive && !pattern.chars().any(char::is_uppercase);
+        let limits = self.limits();
         Query {
             regex,
             case_insensitive: self.ignore_case || smart,
-            roots: self.paths.clone(),
-            globs: self.globs.clone(),
-            types: self.types.clone(),
-            hidden: self.hidden,
-            use_ignore: !self.no_ignore && !self.all,
-            limits: self.limits(),
+            walk: WalkSpec {
+                roots: self.paths.clone(),
+                globs: self.globs.clone(),
+                types: self.types.clone(),
+                hidden: self.hidden,
+                use_ignore: !self.no_ignore && !self.all,
+                skip_noise: limits.skip_noise,
+            },
+            use_index: !self.no_index,
+            limits,
         }
     }
 

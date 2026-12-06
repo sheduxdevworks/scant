@@ -1,12 +1,19 @@
 mod cli;
+mod index;
+mod noise;
+mod plan;
 mod render;
 mod search;
+mod walk;
 
 use clap::Parser;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args = cli::Args::parse();
+    if let Some(root) = &args.build_index {
+        return build_index(root);
+    }
     match search::run(&args.query()) {
         Ok(report) => {
             print!("{}", render::render(&report, &args.output()));
@@ -15,6 +22,22 @@ fn main() -> ExitCode {
             } else {
                 ExitCode::from(1)
             }
+        }
+        Err(e) => {
+            eprintln!("scant: {e}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn build_index(root: &std::path::Path) -> ExitCode {
+    match index::build(root) {
+        Ok(s) => {
+            println!(
+                "indexed {}/{} files, {} grams ({} dropped as too common), index {} KB, source {} KB",
+                s.indexed, s.files, s.grams, s.stops, s.index_bytes / 1024, s.source_bytes / 1024
+            );
+            ExitCode::SUCCESS
         }
         Err(e) => {
             eprintln!("scant: {e}");

@@ -9,6 +9,7 @@ clap = { version = "4", features = ["derive"] }
 ignore = "0.4"
 memchr = "2"
 regex = "1"
+regex-syntax = "0.8"
 
 [profile.release]
 lto = true

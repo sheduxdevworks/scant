@@ -1,0 +1,63 @@
+use crate::noise;
+use ignore::{overrides::OverrideBuilder, types::TypesBuilder, WalkBuilder, WalkParallel};
+use std::path::PathBuf;
+
+pub struct WalkSpec {
+    pub roots: Vec<PathBuf>,
+    pub globs: Vec<String>,
+    pub types: Vec<String>,
+    pub hidden: bool,
+    pub use_ignore: bool,
+    pub skip_noise: bool,
+}
+
+impl WalkSpec {
+    /// Rules the index is built with. Searches use the index only when they match these.
+    pub fn standard(root: PathBuf) -> WalkSpec {
+        WalkSpec {
+            roots: vec![root],
+            globs: Vec::new(),
+            types: Vec::new(),
+            hidden: false,
+            use_ignore: true,
+            skip_noise: true,
+        }
+    }
+
+    pub fn matches_index_rules(&self) -> bool {
+        self.use_ignore && self.skip_noise && !self.hidden
+    }
+}
+
+pub fn parallel(spec: &WalkSpec) -> Result<WalkParallel, String> {
+    let mut wb = WalkBuilder::new(&spec.roots[0]);
+    for p in &spec.roots[1..] {
+        wb.add(p);
+    }
+    wb.hidden(!spec.hidden)
+        .git_ignore(spec.use_ignore)
+        .git_global(spec.use_ignore)
+        .git_exclude(spec.use_ignore);
+    if spec.skip_noise {
+        wb.filter_entry(|e| {
+            let is_dir = e.file_type().is_some_and(|t| t.is_dir());
+            !(is_dir && e.depth() > 0 && noise::is_skip_dir(e.file_name().to_string_lossy().as_ref()))
+        });
+    }
+    if !spec.globs.is_empty() {
+        let mut ob = OverrideBuilder::new(".");
+        for g in &spec.globs {
+            ob.add(g).map_err(|e| e.to_string())?;
+        }
+        wb.overrides(ob.build().map_err(|e| e.to_string())?);
+    }
+    if !spec.types.is_empty() {
+        let mut tb = TypesBuilder::new();
+        tb.add_defaults();
+        for t in &spec.types {
+            tb.select(t);
+        }
+        wb.types(tb.build().map_err(|e| e.to_string())?);
+    }
+    Ok(wb.build_parallel())
+}
