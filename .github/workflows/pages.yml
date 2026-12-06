@@ -3,7 +3,7 @@ name: Pages
 on:
   push:
     branches: [master]
-    paths: ["site/**", "docs/assets/**", "install.sh", "install.ps1", ".github/workflows/pages.yml"]
+    paths: ["site/**", "docs/**", "README.md", "llms.txt", "install.sh", "install.ps1", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -28,7 +28,8 @@ jobs:
           mkdir -p _site/assets
           cp -r site/* _site/
           cp docs/assets/*.svg _site/assets/
-          cp install.sh install.ps1 _site/
+          cp install.sh install.ps1 llms.txt _site/
+          cat README.md docs/README.md docs/install.md docs/usage.md docs/agents.md docs/index-and-daemon.md docs/how-it-works.md docs/comparison.md docs/faq.md > _site/llms-full.txt
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:

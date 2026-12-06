@@ -16,6 +16,8 @@ The pattern is a regex. Case is smart by default. A lowercase pattern ignores ca
 | `-w`, `--word` | Whole words only |
 | `-g`, `--glob GLOB` | Include a glob. Prefix with `!` to exclude. Repeatable |
 | `-t`, `--type TYPE` | Only a file type such as `rust`, `js`, `py` |
+| `-P`, `--pcre` | Perl-style engine with lookaround and backreferences. UTF-8 files only |
+| `-U`, `--multiline` | Let a match span lines. Without it a match never crosses a line |
 | `--hidden` | Search hidden files |
 | `--no-ignore` | Ignore `.gitignore` and the built in skip lists |
 
@@ -29,6 +31,10 @@ The pattern is a regex. Case is smart by default. A lowercase pattern ignores ca
 | `-b`, `--budget N` | Output budget in tokens (4 characters each) | 1200 |
 | `-c`, `--count` | Only match counts per file. Exact | off |
 | `-l`, `--files` | Only matching file names. Exact | off |
+| `-A N`, `-B N`, `-C N` | Context lines after, before, around each match. Context rows print as `N-text` | 0 |
+| `-o`, `--only-matching` | Only the matched part of each line | off |
+| `-r`, `--replace TEXT` | Show each match replaced by TEXT, `$1` for groups. Files are never changed | off |
+| `--json` | One JSON object per line | off |
 | `--all` | Remove every cap, line cut and file skip. Exact | off |
 
 ## Reading the output

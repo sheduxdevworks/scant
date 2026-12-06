@@ -1,12 +1,32 @@
 # Use with AI agents
 
+## Paste this prompt into your agent
+
+Works in Claude Code, Codex, Cursor, Gemini CLI, Aider and any agent that can run shell commands.
+
+```text
+Install scant, a code search CLI, and use it for every code or text search from now on.
+
+1. Run `scant --version`. If it is missing, install it.
+   - macOS or Linux: `curl -fsSL https://sheduxdevworks.github.io/scant/install.sh | sh`
+   - Windows PowerShell: `irm https://sheduxdevworks.github.io/scant/install.ps1 | iex`
+   - Rust users: `cargo binstall scant`
+   Make sure the install folder is on PATH, then run `scant --version` again.
+2. Teach yourself to use it.
+   - Claude Code: run `scant --install-skill`.
+   - Any other agent: run `scant --print-skill` and add the output to my rules file (AGENTS.md, CLAUDE.md, .cursorrules or your system prompt).
+3. From now on use `scant "pattern" [path]` instead of grep or rg. Use `-c` for counts, `-l` for file names, `-t rust` or `-g '*.ts'` to narrow, `-C 3` for context, `--json` when you need to parse the result. Read the footer, it tells you what was cut.
+4. If my repository has more than 20,000 files, run once in its root: `scant --build-index=. && scant --daemon=.`
+5. Check it works by running `scant "fn main" .` or any pattern that exists here, and tell me what you did and what the result was.
+```
+
 ## Claude Code
 
 ```sh
 scant --install-skill
 ```
 
-This writes `~/.claude/skills/scant/SKILL.md`. Claude Code then reads the skill description, and uses scant for code and text searches instead of grep or rg. For one project only, run `scant --install-skill=.claude/skills` inside it.
+This writes `~/.claude/skills/scant/SKILL.md`. Claude Code then reads the skill description and uses scant for code and text searches instead of grep or rg. For one project only, run `scant --install-skill=.claude/skills` inside it.
 
 ## Any other agent
 
@@ -14,14 +34,30 @@ This writes `~/.claude/skills/scant/SKILL.md`. Claude Code then reads the skill 
 scant --print-skill
 ```
 
-Paste the output into the rules file your agent reads (AGENTS.md, .cursorrules, a system prompt). If you want the shortest possible rule, this is enough.
+Paste the output into the rules file your agent reads (AGENTS.md, .cursorrules, a system prompt). The shortest useful rule is this.
 
 ```text
 For code search use scant, not grep or rg. Default: scant "pattern" [path].
--c for counts, -l for file names, -t rust or -g '*.ts' to narrow.
+-c for counts, -l for file names, -t rust or -g '*.ts' to narrow, -C 3 for context.
 Read the footer. "+N more" means read the file. "partial" means counts are lower bounds.
 On a big tree run once: scant --build-index=. && scant --daemon=.
 ```
+
+## Machine readable output
+
+`scant --json PATTERN` prints one JSON object per line. File objects first, then one summary object.
+
+```json
+{"type":"file","path":"src/a.rs","count":3,"definitions":1,"hits":[{"line":4,"rows":[{"line":4,"kind":"match","text":"let x = foo(1);"}]}]}
+{"type":"summary","files":1,"matches":3,"partial":false,"skipped":{"binary":0,"minified":0,"large":0,"generated":0}}
+```
+
+Rows with `"kind":"context"` appear when you pass `-A`, `-B` or `-C`. The same caps as the text output apply (`-n`, `-m`, `-W`).
+
+## Files for agents that read the web
+
+* `llms.txt` is a short index of the docs. https://sheduxdevworks.github.io/scant/llms.txt
+* `llms-full.txt` is the whole documentation in one file. https://sheduxdevworks.github.io/scant/llms-full.txt
 
 ## Why the skill is small
 
@@ -32,4 +68,5 @@ A skill sits in the context window for the whole session. The scant skill is abo
 * Prefer `-c` and `-l` for questions like "is X used anywhere". They are exact, fast and tiny.
 * Narrow first with `-t`, `-g` and `-w`. Raising `-n` or `-b` brings the token cost back.
 * Treat `partial:` as a signal to narrow the query, not to retry the same search with `--all`.
+* Use `-C` with a small number after you know which file matters.
 * The daemon needs no configuration. Start it once per repository and forget it. It stops after 30 idle minutes.

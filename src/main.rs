@@ -1,6 +1,7 @@
 mod cli;
 mod daemon;
 mod index;
+mod matcher;
 mod noise;
 mod plan;
 mod render;
@@ -35,6 +36,14 @@ fn main() -> ExitCode {
     match search::run(&args.query()) {
         Ok(report) => {
             print!("{}", render::render(&report, &args.output()));
+            if report.total_matches() == 0
+                && !args.multiline
+                && args.pattern.as_deref().is_some_and(|p| p.contains("\\n"))
+            {
+                eprintln!(
+                    "scant: the pattern contains \\n, matches do not span lines unless you pass -U"
+                );
+            }
             if report.total_matches() > 0 {
                 ExitCode::SUCCESS
             } else {

@@ -1,4 +1,4 @@
-use crate::search::{Limits, Query};
+use crate::search::{Limits, Query, Show};
 use crate::walk::WalkSpec;
 use clap::Parser;
 use std::path::PathBuf;
@@ -24,6 +24,30 @@ pub struct Args {
     /// Match whole words only.
     #[arg(short = 'w', long)]
     pub word: bool,
+    /// Perl-style engine with lookaround and backreferences. UTF-8 files only.
+    #[arg(short = 'P', long)]
+    pub pcre: bool,
+    /// Let matches span lines.
+    #[arg(short = 'U', long)]
+    pub multiline: bool,
+    /// Show each match replaced by TEXT ($1 for groups). Files are never changed.
+    #[arg(short = 'r', long, value_name = "TEXT")]
+    pub replace: Option<String>,
+    /// Show only the matched parts.
+    #[arg(short = 'o', long)]
+    pub only_matching: bool,
+    /// Lines of context after each match.
+    #[arg(short = 'A', long, value_name = "N", default_value_t = 0)]
+    pub after: usize,
+    /// Lines of context before each match.
+    #[arg(short = 'B', long, value_name = "N", default_value_t = 0)]
+    pub before: usize,
+    /// Lines of context before and after each match.
+    #[arg(short = 'C', long, value_name = "N", default_value_t = 0)]
+    pub context: usize,
+    /// One JSON object per line. Easy for programs and agents to parse.
+    #[arg(long)]
+    pub json: bool,
     /// Glob filter, repeatable. Prefix with ! to exclude.
     #[arg(short = 'g', long = "glob")]
     pub globs: Vec<String>,
@@ -81,6 +105,7 @@ pub struct Args {
 
 pub enum Output {
     Hits { max: usize, budget_chars: usize },
+    Json { max: usize },
     Count,
     Files,
 }
@@ -109,6 +134,14 @@ impl Args {
                 use_ignore: !self.no_ignore && !self.all,
                 skip_noise: limits.skip_noise,
             },
+            show: Show {
+                perl: self.pcre,
+                multiline: self.multiline,
+                only_matching: self.only_matching,
+                replace: self.replace.clone(),
+                before: self.before.max(self.context),
+                after: self.after.max(self.context),
+            },
             use_index: !self.no_index,
             exact: self.all || self.count || self.files,
             limits,
@@ -116,12 +149,14 @@ impl Args {
     }
 
     pub fn output(&self) -> Output {
+        let l = self.limits();
         if self.files {
             Output::Files
         } else if self.count {
             Output::Count
+        } else if self.json {
+            Output::Json { max: l.max }
         } else {
-            let l = self.limits();
             Output::Hits {
                 max: l.max,
                 budget_chars: l.budget_chars,

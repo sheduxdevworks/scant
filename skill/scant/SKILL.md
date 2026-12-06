@@ -13,6 +13,11 @@ Search command for agents. Output is small by default, so one call rarely floods
 Need a count or a file list, not lines? Use `-c` or `-l`. They are exact and cheap.
 Too many hits? Narrow the query. Add `-t rust`, `-g '*.ts'`, `-w`, or `-F` for a literal. Do not raise limits first.
 
+## More power
+- `-C 3` context lines, `-o` only the matched part, `-r 'new'` preview a replacement (files are never changed)
+- `-U` let a match span lines, `-P` lookaround and backreferences (UTF-8 files)
+- `--json` one JSON object per line when you need to parse results
+
 ## Big trees
 If the footer says `hint: big tree`, run once in the repo root:
 `scant --build-index=. && scant --daemon=.`

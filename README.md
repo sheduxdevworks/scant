@@ -94,6 +94,11 @@ scant -l -t rust "unsafe"    # only file names, only Rust files
 scant -c TODO                # match counts per file, exact
 scant -F "a.b(c)" -w         # literal, whole word
 scant --all "needle"         # remove every cap
+scant -C 3 "fn main"         # context lines
+scant -r 'new_name' 'old_name'   # preview a replacement, files stay untouched
+scant -U 'a\\n\\s*b'         # match across lines
+scant -P '(?<=id: )\\d+'    # lookaround and backreferences
+scant --json "pattern"        # one JSON object per line
 ```
 
 Exit code 0 means a match, 1 no match, 2 an error. Full flag list in [docs/usage.md](docs/usage.md).
@@ -101,6 +106,26 @@ Exit code 0 means a match, 1 no match, 2 an error. Full flag list in [docs/usage
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ## Use it with AI agents
+
+Paste this into your agent and it sets everything up.
+
+```text
+Install scant, a code search CLI, and use it for every code or text search from now on.
+
+1. Run `scant --version`. If it is missing, install it.
+   - macOS or Linux: `curl -fsSL https://sheduxdevworks.github.io/scant/install.sh | sh`
+   - Windows PowerShell: `irm https://sheduxdevworks.github.io/scant/install.ps1 | iex`
+   - Rust users: `cargo binstall scant`
+   Make sure the install folder is on PATH, then run `scant --version` again.
+2. Teach yourself to use it.
+   - Claude Code: run `scant --install-skill`.
+   - Any other agent: run `scant --print-skill` and add the output to my rules file (AGENTS.md, CLAUDE.md, .cursorrules or your system prompt).
+3. From now on use `scant "pattern" [path]` instead of grep or rg. Use `-c` for counts, `-l` for file names, `-t rust` or `-g '*.ts'` to narrow, `-C 3` for context, `--json` when you need to parse the result. Read the footer, it tells you what was cut.
+4. If my repository has more than 20,000 files, run once in its root: `scant --build-index=. && scant --daemon=.`
+5. Check it works by running `scant "fn main" .` or any pattern that exists here, and tell me what you did and what the result was.
+```
+
+Or do it yourself.
 
 ```sh
 scant --install-skill        # writes ~/.claude/skills/scant/SKILL.md
@@ -162,7 +187,7 @@ See [docs/platforms.md](docs/platforms.md) for what each CI job proves.
 
 ## Limits
 
-- No context lines, multiline matching, replacement, or PCRE2 yet.
+- `-P` uses a Perl-style engine (lookaround, backreferences), not full PCRE2. It only reads UTF-8 files and is slower than the default engine.
 - Patterns without a literal of three or more bytes cannot use the index and search the normal way.
 - With the daemon, scanning stops early once the output is full. The footer says so, and `-c`, `-l` and `--all` stay exact.
 - One daemon per root. Each uses one watcher, and very large trees can hit OS watcher limits. The search then falls back to the normal path.

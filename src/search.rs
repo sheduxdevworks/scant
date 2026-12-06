@@ -1,10 +1,10 @@
 use crate::daemon;
 use crate::index::Index;
+use crate::matcher::{Bound, MatchSpec, Matcher};
 use crate::noise::{self, Reason};
 use crate::plan;
 use crate::walk::{self, WalkSpec};
 use ignore::WalkState;
-use regex::bytes::{Regex, RegexBuilder};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{fs, sync::mpsc, sync::Arc};
@@ -21,20 +21,39 @@ pub struct Limits {
     pub skip_noise: bool,
 }
 
+/// How hits are shown and which engine finds them.
+#[derive(Clone)]
+pub struct Show {
+    pub perl: bool,
+    pub multiline: bool,
+    pub only_matching: bool,
+    pub replace: Option<String>,
+    pub before: usize,
+    pub after: usize,
+}
+
 /// Fully resolved search request. The CLI layer turns user flags into this.
 pub struct Query {
     pub regex: String,
     pub case_insensitive: bool,
     pub walk: WalkSpec,
     pub use_index: bool,
+    pub show: Show,
     /// Counts and file lists must be complete, so no early stop.
     pub exact: bool,
     pub limits: Limits,
 }
 
+pub struct Row {
+    pub line: usize,
+    /// ':' for a match, '-' for context.
+    pub kind: char,
+    pub text: String,
+}
+
 pub struct Hit {
     pub line: usize,
-    pub text: String,
+    pub rows: Vec<Row>,
 }
 
 pub struct FileResult {
@@ -96,9 +115,9 @@ impl IndexView {
 }
 
 pub fn run(q: &Query) -> Result<Report, String> {
-    let re = Arc::new(build_regex(q)?);
+    let matcher = Arc::new(build_matcher(q)?);
     if let Some(found) = daemon_candidates(q) {
-        return scan_list(q, &re, found);
+        return scan_list(q, &matcher, found);
     }
     let view = Arc::new(IndexView::open(q));
     let limits = q.limits;
@@ -108,7 +127,8 @@ pub fn run(q: &Query) -> Result<Report, String> {
     walker.run(|| {
         let tx = tx.clone();
         let seen = &seen;
-        let re = Arc::clone(&re);
+        let matcher = Arc::clone(&matcher);
+        let show = &q.show;
         let view = Arc::clone(&view);
         Box::new(move |entry| {
             if let Ok(e) = entry {
@@ -117,8 +137,9 @@ pub fn run(q: &Query) -> Result<Report, String> {
                     let _ = tx.send(scan(
                         e.path(),
                         e.path(),
-                        &re,
+                        &matcher,
                         &limits,
+                        show,
                         view.as_ref().as_ref(),
                     ));
                 }
@@ -171,7 +192,7 @@ fn daemon_candidates(q: &Query) -> Option<daemon::Candidates> {
 }
 
 /// Scan only the files the daemon named, in parallel, with no directory walk.
-fn scan_list(q: &Query, re: &Regex, found: daemon::Candidates) -> Result<Report, String> {
+fn scan_list(q: &Query, matcher: &Matcher, found: daemon::Candidates) -> Result<Report, String> {
     let filter = walk::PathFilter::new(&q.walk)?;
     let roots: Vec<(PathBuf, PathBuf)> = q
         .walk
@@ -208,7 +229,7 @@ fn scan_list(q: &Query, re: &Regex, found: daemon::Candidates) -> Result<Report,
                     let Some((abs, shown)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) else {
                         break;
                     };
-                    let outcome = scan(abs, shown, re, limits, None);
+                    let outcome = scan(abs, shown, matcher, limits, &q.show, None);
                     if let Scan::Found(f) = &outcome {
                         hits.fetch_add(f.count.min(limits.per_file), Ordering::Relaxed);
                     }
@@ -223,15 +244,22 @@ fn scan_list(q: &Query, re: &Regex, found: daemon::Candidates) -> Result<Report,
     Ok(report)
 }
 
-fn build_regex(q: &Query) -> Result<Regex, String> {
-    RegexBuilder::new(&q.regex)
-        .case_insensitive(q.case_insensitive)
-        .multi_line(true)
-        .build()
-        .map_err(|e| e.to_string())
+fn build_matcher(q: &Query) -> Result<Matcher, String> {
+    Matcher::build(&MatchSpec {
+        pattern: q.regex.clone(),
+        case_insensitive: q.case_insensitive,
+        perl: q.show.perl,
+    })
 }
 
-fn scan(path: &Path, shown: &Path, re: &Regex, lim: &Limits, view: Option<&IndexView>) -> Scan {
+fn scan(
+    path: &Path,
+    shown: &Path,
+    matcher: &Matcher,
+    lim: &Limits,
+    show: &Show,
+    view: Option<&IndexView>,
+) -> Scan {
     if lim.skip_noise && noise::is_generated(path) {
         return Scan::Skip(Reason::Generated);
     }
@@ -247,7 +275,7 @@ fn scan(path: &Path, shown: &Path, re: &Regex, lim: &Limits, view: Option<&Index
     let Ok(data) = fs::read(path) else {
         return Scan::Miss;
     };
-    if !re.is_match(&data) {
+    if !matcher.is_match(&data) {
         return Scan::Miss;
     }
     if lim.skip_noise {
@@ -255,30 +283,189 @@ fn scan(path: &Path, shown: &Path, re: &Regex, lim: &Limits, view: Option<&Index
             return Scan::Skip(reason);
         }
     }
-    collect(shown, &data, re, lim)
+    let Some(bound) = matcher.bind(&data) else {
+        return Scan::Miss;
+    };
+    collect(shown, &data, &bound, show, lim)
 }
+
+fn line_start(data: &[u8], at: usize) -> usize {
+    memchr::memrchr(b'\n', &data[..at]).map_or(0, |i| i + 1)
+}
+
+fn line_end(data: &[u8], at: usize) -> usize {
+    memchr::memchr(b'\n', &data[at..]).map_or(data.len(), |i| at + i)
+}
+
+/// Turns byte positions into line numbers. Positions must only move forward.
+struct LineCounter {
+    line: usize,
+    cursor: usize,
+}
+
+impl LineCounter {
+    fn at(&mut self, data: &[u8], start: usize) -> usize {
+        self.line += memchr::memchr_iter(b'\n', &data[self.cursor..start]).count();
+        self.cursor = start;
+        self.line
+    }
+}
+
+const MAX_ROWS_PER_HIT: usize = 8;
 
 /// One pass over the buffer. Line numbers come from counting newlines between
 /// matches, so files with few matches never get split into lines.
-fn collect(shown: &Path, data: &[u8], re: &Regex, lim: &Limits) -> Scan {
+fn collect(shown: &Path, data: &[u8], bound: &Bound, show: &Show, lim: &Limits) -> Scan {
     let mut tally = Tally::new(lim.per_file);
-    let (mut line_no, mut cursor, mut next_line) = (1usize, 0usize, 0usize);
-    for m in re.find_iter(data) {
-        if m.start() < next_line {
-            continue;
+    let mut lines = LineCounter { line: 1, cursor: 0 };
+    let mut pos = 0usize;
+    while pos < data.len() {
+        let Some((start, end)) = bound.find_at(pos) else {
+            break;
+        };
+        let first = line_start(data, start);
+        let crosses = data[start..end].contains(&b'\n');
+        let last_end = line_end(
+            data,
+            if crosses {
+                end.saturating_sub(1).max(start)
+            } else {
+                start
+            },
+        );
+        if crosses && !show.multiline {
+            // Line mode: a match may not span lines, so check each touched line alone.
+            let mut ls = first;
+            while ls <= last_end && ls < data.len() {
+                let le = line_end(data, ls);
+                if let Some((col, _)) = bound.find_line(&data[ls..le]) {
+                    record(
+                        &mut tally,
+                        &mut lines,
+                        data,
+                        bound,
+                        show,
+                        lim,
+                        (ls, le, col),
+                    );
+                }
+                ls = le + 1;
+            }
+        } else {
+            record(
+                &mut tally,
+                &mut lines,
+                data,
+                bound,
+                show,
+                lim,
+                (first, last_end, start - first),
+            );
         }
-        let start = memchr::memrchr(b'\n', &data[..m.start()]).map_or(0, |i| i + 1);
-        let end = memchr::memchr(b'\n', &data[m.start()..]).map_or(data.len(), |i| m.start() + i);
-        line_no += memchr::memchr_iter(b'\n', &data[cursor..start]).count();
-        cursor = start;
-        next_line = end + 1;
-        tally.push(line_no, &data[start..end], m.start() - start, lim.width);
+        pos = last_end + 1;
     }
     if tally.count == 0 {
         return Scan::Miss;
     }
     let shown = shown.strip_prefix("./").unwrap_or(shown);
     Scan::Found(tally.into_result(shown.to_string_lossy().into_owned()))
+}
+
+fn record(
+    tally: &mut Tally,
+    lines: &mut LineCounter,
+    data: &[u8],
+    bound: &Bound,
+    show: &Show,
+    lim: &Limits,
+    (first, last_end, col): (usize, usize, usize),
+) {
+    let line_no = lines.at(data, first);
+    let first_line_end = line_end(data, first);
+    let rows = build_rows(
+        data,
+        bound,
+        show,
+        lim.width,
+        (first, last_end, col),
+        line_no,
+    );
+    tally.push(line_no, &data[first..first_line_end], rows);
+}
+
+fn build_rows(
+    data: &[u8],
+    bound: &Bound,
+    show: &Show,
+    width: usize,
+    (first, last_end, col): (usize, usize, usize),
+    line_no: usize,
+) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let mut before = Vec::new();
+    let mut at = first;
+    for k in 1..=show.before {
+        if at == 0 || k >= line_no {
+            break;
+        }
+        let prev_start = line_start(data, at - 1);
+        before.push((line_no - k, &data[prev_start..at - 1]));
+        at = prev_start;
+    }
+    for (n, text) in before.into_iter().rev() {
+        rows.push(Row {
+            line: n,
+            kind: '-',
+            text: window(text, 0, width),
+        });
+    }
+    let region = &data[first..last_end];
+    if show.only_matching {
+        for (s, e) in bound.spans(region).into_iter().take(MAX_ROWS_PER_HIT) {
+            let mut piece = region[s..e].to_vec();
+            if let Some(with) = &show.replace {
+                piece = bound.replace(&piece, with);
+            }
+            let n = line_no + memchr::memchr_iter(b'\n', &region[..s]).count();
+            rows.push(Row {
+                line: n,
+                kind: ':',
+                text: window(&piece, 0, width),
+            });
+        }
+    } else {
+        let text = match &show.replace {
+            Some(with) => bound.replace(region, with),
+            None => region.to_vec(),
+        };
+        for (k, line) in text
+            .split(|&c| c == b'\n')
+            .take(MAX_ROWS_PER_HIT)
+            .enumerate()
+        {
+            let at_col = if k == 0 { col } else { 0 };
+            rows.push(Row {
+                line: line_no + k,
+                kind: ':',
+                text: window(line, at_col, width),
+            });
+        }
+    }
+    let last_line_no = line_no + memchr::memchr_iter(b'\n', region).count();
+    let mut next = last_end + 1;
+    for k in 1..=show.after {
+        if next >= data.len() {
+            break;
+        }
+        let e = line_end(data, next);
+        rows.push(Row {
+            line: last_line_no + k,
+            kind: '-',
+            text: window(&data[next..e], 0, width),
+        });
+        next = e + 1;
+    }
+    rows
 }
 
 /// Keeps the first `cap` definition hits and the first `cap` other hits, so
@@ -302,9 +489,9 @@ impl Tally {
         }
     }
 
-    fn push(&mut self, line: usize, text: &[u8], col: usize, width: usize) {
+    fn push(&mut self, line: usize, first_line: &[u8], rows: Vec<Row>) {
         self.count += 1;
-        let is_def = is_definition(text);
+        let is_def = is_definition(first_line);
         self.def_count += usize::from(is_def);
         let bucket = if is_def {
             &mut self.defs
@@ -312,10 +499,7 @@ impl Tally {
             &mut self.uses
         };
         if bucket.len() < self.cap {
-            bucket.push(Hit {
-                line,
-                text: window(text, col, width),
-            });
+            bucket.push(Hit { line, rows });
         }
     }
 

@@ -15,6 +15,7 @@ include = ["src/**", "skill/**", "README.md", "LICENSE", "DESIGN.md", "Cargo.tom
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
+fancy-regex = "0.21.0"
 ignore = "0.4"
 memchr = "2"
 notify = "9.0.0"

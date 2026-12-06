@@ -1,0 +1,20 @@
+# scant
+
+> Code search CLI for AI agents. Prints a small, ranked, capped result instead of every match. Optional index and background daemon give millisecond searches on huge trees. One static binary for Linux, macOS and Windows. MIT.
+
+Install on macOS or Linux with `curl -fsSL https://sheduxdevworks.github.io/scant/install.sh | sh`, on Windows with `irm https://sheduxdevworks.github.io/scant/install.ps1 | iex`, or with `cargo binstall scant`. Then run `scant --install-skill`.
+
+## Docs
+- [Introduction](https://github.com/sheduxdevworks/scant/blob/master/docs/README.md): what scant is and why
+- [Install](https://github.com/sheduxdevworks/scant/blob/master/docs/install.md): every platform
+- [Usage](https://github.com/sheduxdevworks/scant/blob/master/docs/usage.md): every flag and how to read the output
+- [Use with AI agents](https://github.com/sheduxdevworks/scant/blob/master/docs/agents.md): copy-paste prompt, skill, JSON output
+- [Index and daemon](https://github.com/sheduxdevworks/scant/blob/master/docs/index-and-daemon.md): fast searches on big trees
+- [How it works](https://github.com/sheduxdevworks/scant/blob/master/docs/how-it-works.md)
+- [Benchmarks](https://github.com/sheduxdevworks/scant/blob/master/docs/benchmarks.md)
+- [Comparison](https://github.com/sheduxdevworks/scant/blob/master/docs/comparison.md)
+- [FAQ](https://github.com/sheduxdevworks/scant/blob/master/docs/faq.md)
+
+## Optional
+- [Design notes](https://github.com/sheduxdevworks/scant/blob/master/DESIGN.md)
+- [Full docs in one file](https://sheduxdevworks.github.io/scant/llms-full.txt)

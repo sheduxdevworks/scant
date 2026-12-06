@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Context lines (`-A`, `-B`, `-C`), `-o`, `-r` replacement preview, `-U` multiline, `-P` Perl-style engine, `--json` output.
+- Agent prompt, AGENTS.md, llms.txt.
+
 ## 0.1.0
 
 First release.
