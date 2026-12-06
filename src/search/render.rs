@@ -1,4 +1,3 @@
-use crate::cli::Output;
 use crate::search::{Report, Skipped};
 use std::fmt::Write;
 
@@ -152,4 +151,12 @@ fn render_json(report: &Report, max: usize) -> String {
         s.generated
     );
     out
+}
+
+/// What the command line asked to see.
+pub enum Output {
+    Hits { max: usize, budget_chars: usize },
+    Json { max: usize },
+    Count,
+    Files,
 }

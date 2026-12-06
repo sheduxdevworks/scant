@@ -535,7 +535,7 @@ fn resolve(raw: &str, from: &Path, modules: &BTreeSet<&str>, depth: usize) -> St
         return if m.is_empty() { ".".into() } else { m };
     }
     let words: Vec<&str> = raw
-        .split(|c: char| matches!(c, ':' | '.' | '/' | '\\'))
+        .split([':', '.', '/', '\\'])
         .filter(|w| !w.is_empty() && *w != "crate" && *w != "super" && *w != "self")
         .collect();
     for m in modules {
@@ -604,7 +604,7 @@ fn map(ctx: &Ctx) -> Result<String, String> {
     let mut out = String::new();
     let _ = writeln!(out, "{} modules, {} source files", stats.len(), files.len());
     let mut rows: Vec<(&String, &Stats)> = stats.iter().collect();
-    rows.sort_by(|a, b| b.1.lines.cmp(&a.1.lines));
+    rows.sort_by_key(|r| std::cmp::Reverse(r.1.lines));
     for (m, s) in rows {
         let uses: Vec<&str> = g
             .edges

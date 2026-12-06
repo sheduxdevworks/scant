@@ -1,3 +1,4 @@
+use crate::search::render::Output;
 use crate::search::{Limits, Query, Show};
 use crate::walk::WalkSpec;
 use clap::Parser;
@@ -146,13 +147,6 @@ pub struct Args {
     /// Run as an MCP server on stdin and stdout, for agents.
     #[arg(long)]
     pub mcp: bool,
-}
-
-pub enum Output {
-    Hits { max: usize, budget_chars: usize },
-    Json { max: usize },
-    Count,
-    Files,
 }
 
 impl Args {

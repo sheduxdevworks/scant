@@ -197,7 +197,7 @@ fn call(t: &Tool, args: &Value) -> Result<String, String> {
         return crate::graph::run(&cmd, &parsed.structure_ctx()?);
     }
     let report = crate::search::run(&parsed.query())?;
-    Ok(crate::render::render(&report, &parsed.output()))
+    Ok(crate::search::render::render(&report, &parsed.output()))
 }
 
 fn reply(id: &Value, result: Value) -> Value {

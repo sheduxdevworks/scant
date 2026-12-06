@@ -1,13 +1,11 @@
 mod cache;
 mod cli;
-mod daemon;
 mod graph;
 mod index;
 mod matcher;
 mod mcp;
 mod noise;
 mod plan;
-mod render;
 mod search;
 mod skill;
 mod spawn;
@@ -40,13 +38,13 @@ fn main() -> ExitCode {
         return exit_with(cache::rebuild(root));
     }
     if let Some(root) = &args.serve {
-        return exit_with(daemon::serve(root).map(|()| String::new()));
+        return exit_with(index::daemon::serve(root).map(|()| String::new()));
     }
     if let Some(root) = &args.daemon {
-        return exit_with(daemon::start(root));
+        return exit_with(index::daemon::start(root));
     }
     if let Some(root) = &args.daemon_stop {
-        return exit_with(daemon::stop(root));
+        return exit_with(index::daemon::stop(root));
     }
     if args.mcp {
         return exit_with(mcp::serve().map(|()| String::new()));
@@ -71,7 +69,7 @@ fn main() -> ExitCode {
     match result {
         Ok(report) => {
             // A reader that stops early (head, grep -q) is not an error.
-            let out = render::render(&report, &args.output());
+            let out = search::render::render(&report, &args.output());
             let _ = std::io::Write::write_all(&mut std::io::stdout().lock(), out.as_bytes());
             if report.total_matches() == 0
                 && !args.multiline
