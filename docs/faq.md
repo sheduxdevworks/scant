@@ -17,6 +17,23 @@ Yes, many. ripgrep, ugrep, qgrep, codesearch, zoekt and newer Rust tools such as
 
 Because nothing solved the context blowup. Search speed was already good. The cost was output size, which makes an agent slower, more expensive and worse at the task. That gap is the reason for the output budget, the definition first ranking and the footer that tells the agent what to do next.
 
+## Will it blow up my agent's context window
+
+No. That is the main reason scant exists. Output has a hard budget of about 1200 tokens by default, matches are ranked with definitions first, long lines are trimmed, and a footer says how to narrow the query. On a broad query ripgrep printed about 1.3 million tokens and scant printed 638 (measured, see [Benchmarks](benchmarks.md)). Speed comes second. If you never use the daemon you still get the output limits.
+
+## What goes wrong with grep and ripgrep in agents
+
+Problems people report, and what scant does about each. These come from public write-ups and issue trackers, not from tests here.
+
+* **grep scans junk.** Plain recursive grep ignores .gitignore and walks node_modules, build output and binaries, so one search can cost thousands of tokens. scant respects ignore files, skips binaries and hidden folders by default. `--hidden`, `--no-ignore` and `--all` turn that off.
+* **ripgrep still floods.** It respects ignore files, but it prints every match. A broad query or `-C 5` can put thousands of lines into the context. scant caps output and trims long lines.
+* **Matches are unranked.** Test files, deprecated code and the real definition appear in file order. scant lists definitions first.
+* **No lookaround in the default engine.** ripgrep needs the opt-in PCRE2 engine for lookaround and backreferences. scant has `-P` for that.
+* **Multiline needs care.** `\n` in a pattern is an error in ripgrep without `-U`, and multiline mode reads whole files. scant has `-U` and prints a hint when a pattern contains `\n` without it.
+* **Big trees get slow.** An agent that only has grep starts to struggle on very large repositories, because every search rescans everything. scant keeps an index and a daemon so repeated searches stay in milliseconds.
+* **Indexes go stale.** Embedding and similar indexes drift from the files after edits. scant's index cannot hide a match: changed, new and unreadable files are always searched directly.
+* **Memory and mmap.** ripgrep has reports of high memory with huge ignore files and of aborts when a memory mapped file is truncated during a search. scant has not been tested for those cases, so do not assume it is immune.
+
 ## Is it just grep with a limit
 
 No. The limit is the visible part. Under it there is a trigram index with a small on disk format, a watcher daemon that keeps the index fresh, a regex planner that turns patterns into literal lookups, and a rule that an index can never hide a match.
