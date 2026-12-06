@@ -10,7 +10,7 @@ Columns. scant (no index) walks and reads the tree on every search. scant (cache
 
 159,524 files. Median of 7 warm runs.
 
-The background cache builder took 1,085 ms when run on its own, peaked at 135 MB of memory and wrote a 62.9 MB cache. It runs at low priority after the first search, so that search does not wait for it.
+The background cache builder took 1,281 ms when run on its own, peaked at 122 MB of memory and wrote a 57.0 MB cache. It runs at low priority after the first search, so that search does not wait for it.
 
 ![time](assets/bench-cargo-registry-time.svg)
 
@@ -18,12 +18,12 @@ The background cache builder took 1,085 ms when run on its own, peaked at 135 MB
 
 | Query | ripgrep | grep -r | scant (no index) | scant (cache, first run) | scant (cache) | scant (daemon) |
 |---|---|---|---|---|---|---|
-| literal, common | 283.2 | 3,990.3 | 6.1 | 7.6 | 6.6 | 9.7 |
-| literal, rare | 291.2 | 3,244.5 | 79.1 | 92.4 | 38.0 | 33.2 |
-| literal, phrase | 268.7 | 3,518.5 | 8.4 | 8.1 | 12.3 | 5.5 |
-| literal, three words | 285.9 | 3,625.4 | 8.1 | 8.4 | 7.2 | 6.5 |
-| literal, no match | 279.4 | 3,246.8 | 244.6 | 278.9 | 63.9 | 3.1 |
-| regex | 351.4 | 3,484.8 | 19.4 | 17.4 | 8.9 | 11.1 |
+| literal, common | 304.6 | 4,049.0 | 7.5 | 9.3 | 9.6 | 10.0 |
+| literal, rare | 291.8 | 3,258.7 | 69.9 | 80.2 | 38.3 | 40.2 |
+| literal, phrase | 322.3 | 3,556.8 | 8.9 | 10.4 | 15.3 | 5.9 |
+| literal, three words | 325.3 | 3,679.9 | 9.7 | 9.5 | 10.5 | 6.4 |
+| literal, no match | 288.4 | 3,274.2 | 302.8 | 295.6 | 58.1 | 3.3 |
+| regex | 316.6 | 3,603.0 | 28.4 | 25.2 | 13.6 | 11.9 |
 
 ![tokens](assets/bench-cargo-registry-tokens.svg)
 
@@ -31,12 +31,12 @@ The background cache builder took 1,085 ms when run on its own, peaked at 135 MB
 
 | Query | ripgrep | grep -r | scant (no index) | scant (cache, first run) | scant (cache) | scant (daemon) |
 |---|---|---|---|---|---|---|
-| literal, common | 980,610 | 980,610 | 812 | 569 | 601 | 572 |
-| literal, rare | 8,024 | 8,202 | 955 | 917 | 1,007 | 998 |
-| literal, phrase | 82,025 | 82,025 | 575 | 564 | 634 | 572 |
-| literal, three words | 67,345 | 67,374 | 516 | 506 | 526 | 478 |
+| literal, common | 980,610 | 980,610 | 765 | 623 | 601 | 572 |
+| literal, rare | 8,024 | 8,202 | 917 | 955 | 1,007 | 998 |
+| literal, phrase | 82,025 | 82,025 | 582 | 554 | 634 | 625 |
+| literal, three words | 67,345 | 67,374 | 499 | 481 | 526 | 490 |
 | literal, no match | 0 | 0 | 11 | 11 | 11 | 2 |
-| regex | 53,532 | 53,532 | 701 | 661 | 781 | 774 |
+| regex | 53,532 | 53,532 | 712 | 661 | 796 | 774 |
 
 ## rust-std
 
@@ -48,12 +48,12 @@ The background cache builder took 1,085 ms when run on its own, peaked at 135 MB
 
 | Query | ripgrep | grep -r | scant (no index) | scant (cache, first run) | scant (cache) | scant (daemon) |
 |---|---|---|---|---|---|---|
-| literal, common | 10.6 | 87.8 | 14.4 | n/a | n/a | 3.7 |
-| literal, rare | 10.6 | 60.9 | 12.9 | n/a | n/a | 4.5 |
-| literal, phrase | 11.2 | 74.4 | 13.4 | n/a | n/a | 3.4 |
-| literal, three words | 10.4 | 74.4 | 9.3 | n/a | n/a | 2.9 |
-| literal, no match | 13.1 | 66.7 | 12.9 | n/a | n/a | 1.7 |
-| regex | 14.7 | 71.0 | 14.9 | n/a | n/a | 4.7 |
+| literal, common | 10.6 | 82.1 | 12.9 | n/a | n/a | 4.1 |
+| literal, rare | 10.1 | 57.8 | 12.2 | n/a | n/a | 5.7 |
+| literal, phrase | 10.0 | 74.3 | 12.9 | n/a | n/a | 2.6 |
+| literal, three words | 10.5 | 74.9 | 5.8 | n/a | n/a | 2.8 |
+| literal, no match | 10.5 | 64.2 | 12.8 | n/a | n/a | 1.7 |
+| regex | 14.6 | 69.4 | 13.7 | n/a | n/a | 5.1 |
 
 ![tokens](assets/bench-rust-std-tokens.svg)
 
@@ -64,6 +64,6 @@ The background cache builder took 1,085 ms when run on its own, peaked at 135 MB
 | literal, common | 2,218 | 2,218 | 787 | n/a | n/a | 779 |
 | literal, rare | 29 | 29 | 37 | n/a | n/a | 29 |
 | literal, phrase | 0 | 0 | 10 | n/a | n/a | 2 |
-| literal, three words | 3,419 | 3,419 | 470 | n/a | n/a | 447 |
+| literal, three words | 3,419 | 3,419 | 483 | n/a | n/a | 443 |
 | literal, no match | 0 | 0 | 10 | n/a | n/a | 2 |
 | regex | 1,913 | 1,913 | 780 | n/a | n/a | 772 |

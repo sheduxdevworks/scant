@@ -17,14 +17,14 @@ The cargo registry, 150,363 files, 2.8 GB. Median of 7 warm runs with `bench/ben
 
 | Query | ripgrep | scant, first run | scant, cache | scant, daemon |
 |---|---|---|---|---|
-| no match | 279 ms | 279 ms | 64 ms | 3.1 ms |
-| rare literal `RUSTSEC` | 291 ms | 92 ms | 38 ms | 33 ms |
-| `fn \w+_header\(` | 351 ms | 17 ms | 8.9 ms | 11 ms |
-| `async fn` | 283 ms | 7.6 ms | 6.6 ms | 9.7 ms |
+| no match | 288 ms | 296 ms | 58 ms | 3.3 ms |
+| rare literal `RUSTSEC` | 292 ms | 80 ms | 38 ms | 40 ms |
+| `fn \w+_header\(` | 317 ms | 25 ms | 14 ms | 12 ms |
+| `async fn` | 305 ms | 9.3 ms | 9.6 ms | 10 ms |
 
-The first run ties with ripgrep on a query with no match, because both have to read every byte. The background process then took 1.1 s, peaked at 135 MB of memory and wrote a 63 MB cache (2 percent of the source). A warm search used about 25 MB of memory.
+The first run ties with ripgrep on a query with no match, because both have to read every byte. The background process then took 1.3 s, peaked at 122 MB of memory and wrote a 57 MB cache (1.8 percent of the source). A warm search used about 20 MB of memory.
 
-Of the 64 ms for a query with no match, about 5 ms is opening the cache. Nearly all of the rest is one `stat` call per file and per folder, 177,000 calls in all, which is how scant proves that nothing changed. Going lower without a file watcher would mean trusting files it has not checked, and that could miss an edit. The [daemon](index-and-daemon.md) has a watcher and answers in 3 to 33 ms.
+Of the 58 ms for a query with no match, a few milliseconds go to opening the cache. Nearly all of the rest is one `stat` call per file and per folder, 177,000 calls in all, which is how scant proves that nothing changed. Going lower without a file watcher would mean trusting files it has not checked, and that could miss an edit. The [daemon](index-and-daemon.md) has a watcher and answers in 3 to 33 ms.
 
 ## Where it is stored
 

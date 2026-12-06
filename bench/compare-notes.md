@@ -22,3 +22,4 @@ Third round, after the automatic cache was added, with the same method.
 * scant (no index), scant (cache), scant (daemon), ripgrep, ugrep 7.8.5, qgrep 1.3, git grep and GNU grep were measured again. ugrep and qgrep were rebuilt from source at the same versions. The other tools keep their numbers from the earlier rounds.
 * scant (cache) was prepared with `scant --refresh-cache=.`, the command the background builder runs. Its build time is that command on its own. On the 47 MB tree, which has fewer than 20,000 files, scant does not build a cache by itself, so that column shows what a cache built by hand does there.
 * scant (cache) has no daemon running, so it is the fair comparison with qgrep and codesearch, which load their index per process.
+* The three scant rows were measured once more at the end, with the final binary, on a busier desktop. ripgrep took 288 to 325 ms in the matching bench.py run, against 275 to 306 ms in this table.

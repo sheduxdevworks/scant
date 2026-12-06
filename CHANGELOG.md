@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-* Big trees get faster with no setup. After the first search in a tree with more than 20,000 files, a short background process at low priority writes one trigram filter per file to the user cache folder (`~/.cache/scant`, `%LOCALAPPDATA%\scant` on Windows), never into the repository. Later searches skip the directory walk and read only files that can match. On the 2.8 GB cargo registry a query with no match went from 279 ms to 64 ms and a rare literal from 79 ms to 38 ms, with no index and no daemon. The first search still ties with ripgrep. Edited, new and deleted files are always seen. `--no-cache` and `SCANT_NO_CACHE=1` turn it off. See docs/cache.md.
+* Big trees get faster with no setup. After the first search in a tree with more than 20,000 files, a short background process at low priority writes one trigram filter per file to the user cache folder (`~/.cache/scant`, `%LOCALAPPDATA%\scant` on Windows), never into the repository. Later searches skip the directory walk and read only files that can match. On the 2.8 GB cargo registry a query with no match went from 303 ms to 58 ms and a rare literal from 70 ms to 38 ms, with no index and no daemon. The first search still ties with ripgrep. Edited, new and deleted files are always seen. `--no-cache` and `SCANT_NO_CACHE=1` turn it off. See docs/cache.md.
 
 * Case insensitive searches no longer let the index skip a file that matches through the Kelvin sign or the long s, which Unicode folds to k and s.
 

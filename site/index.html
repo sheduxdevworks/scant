@@ -164,7 +164,7 @@ vendor/wasip3-0.7.0+wasi-0.3.0/src/imports.rs
 
 <section id="benchmarks">
   <h2>Benchmarks</h2>
-  <p class="sub">The cargo registry, 155k files, 2.8 GB. Median of 7 warm runs. Broad queries are fast from the first search, because scant stops reading once its output is full. A query with no match ties with ripgrep the first time and takes 64 ms after that, with no setup. The daemon gets it to 3 ms. <a href="docs/benchmarks.html">All tables and the method</a>.</p>
+  <p class="sub">The cargo registry, 155k files, 2.8 GB. Median of 7 warm runs. Broad queries are fast from the first search, because scant stops reading once its output is full. A query with no match ties with ripgrep the first time and takes 58 ms after that, with no setup. The daemon gets it to 3 ms. <a href="docs/benchmarks.html">All tables and the method</a>.</p>
   <div class="charts">
     <img src="assets/bench-cargo-registry-time.svg" alt="Search time on the cargo registry, scant with daemon is the fastest" loading="lazy">
     <img src="assets/bench-cargo-registry-tokens.svg" alt="Output tokens on the cargo registry, scant prints far fewer" loading="lazy">
@@ -190,12 +190,12 @@ vendor/wasip3-0.7.0+wasi-0.3.0/src/imports.rs
   <div class="table-scroll"><table>
     <thead><tr><th></th><th>scant daemon</th><th>scant, no setup</th><th>ripgrep</th><th>ugrep</th><th>qgrep</th><th>tgrep</th><th>fast-grep</th></tr></thead>
     <tbody>
-      <tr><td>Index size</td><td>99 MB (3.1%)</td><td class="y">63 MB (2.0%)</td><td>none</td><td>none</td><td>483 MB (15%)</td><td>1,441 MB (50%)</td><td>6,419 MB (224%)</td></tr>
-      <tr><td>Index build time</td><td>10 s</td><td class="y">1.2 s, in the background</td><td>none</td><td>none</td><td>4.5 s</td><td>23 s</td><td>137 s</td></tr>
-      <tr><td>Search, common word</td><td>9.3 ms</td><td class="y">6.2 ms</td><td>275 ms</td><td>448 ms</td><td>45 ms</td><td>269 ms</td><td>361 ms</td></tr>
-      <tr><td>Search, phrase</td><td class="y">5.4 ms</td><td>12 ms</td><td>284 ms</td><td>452 ms</td><td>34 ms</td><td>128 ms</td><td>309 ms</td></tr>
-      <tr><td>Search, no match</td><td class="y">3.1 ms</td><td>53 ms</td><td>280 ms</td><td>473 ms</td><td>23 ms</td><td>84 ms</td><td>254 ms</td></tr>
-      <tr><td>Output, broad query</td><td class="y">572 tokens</td><td>601 tokens</td><td>980,610</td><td>960,579</td><td>1,651,124</td><td>942,464</td><td>980,564</td></tr>
+      <tr><td>Index size</td><td>99 MB (3.1%)</td><td class="y">57 MB (1.8%)</td><td>none</td><td>none</td><td>483 MB (15%)</td><td>1,441 MB (50%)</td><td>6,419 MB (224%)</td></tr>
+      <tr><td>Index build time</td><td>11 s</td><td class="y">1.2 s, in the background</td><td>none</td><td>none</td><td>4.5 s</td><td>23 s</td><td>137 s</td></tr>
+      <tr><td>Search, common word</td><td>12.6 ms</td><td class="y">9.2 ms</td><td>275 ms</td><td>448 ms</td><td>45 ms</td><td>269 ms</td><td>361 ms</td></tr>
+      <tr><td>Search, phrase</td><td class="y">6.8 ms</td><td>16 ms</td><td>284 ms</td><td>452 ms</td><td>34 ms</td><td>128 ms</td><td>309 ms</td></tr>
+      <tr><td>Search, no match</td><td class="y">4.3 ms</td><td>59 ms</td><td>280 ms</td><td>473 ms</td><td>23 ms</td><td>84 ms</td><td>254 ms</td></tr>
+      <tr><td>Output, broad query</td><td class="y">572 tokens</td><td>590 tokens</td><td>980,610</td><td>960,579</td><td>1,651,124</td><td>942,464</td><td>980,564</td></tr>
       <tr><td>Needs a background process</td><td>yes, optional</td><td class="y">a short one after the first search, then none</td><td>no</td><td>no</td><td>no</td><td>optional</td><td>optional</td></tr>
       <tr><td>Agent skill in the binary</td><td class="y">yes</td><td class="y">yes</td><td>no</td><td>no</td><td>no</td><td>not checked</td><td>integration guides</td></tr>
     </tbody>

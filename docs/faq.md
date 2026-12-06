@@ -44,7 +44,7 @@ qgrep is a good tool and the closest rival in the benchmarks. It needs no daemon
 
 ## Is it really faster than ripgrep
 
-For broad queries, yes, from the first search. scant stops reading once its output is full, so `async fn` on a 2.8 GB tree took 6.6 ms against 283 ms for ripgrep (median of 7 warm runs, ripgrep output sent to /dev/null). A query that matches few or no files has to read every byte the first time, and there scant ties with ripgrep (279 ms against 279 ms). From the second search on, the [automatic cache](cache.md) skips files that cannot match, and the same query takes 64 ms with no setup, or 3 ms with the daemon. Counts and file lists (`-c`, `-l`) and `--all` read every file that may match.
+For broad queries, yes, from the first search. scant stops reading once its output is full, so `async fn` on a 2.8 GB tree took 9.6 ms against 305 ms for ripgrep (median of 7 warm runs, ripgrep output sent to /dev/null). A query that matches few or no files has to read every byte the first time, and there scant ties with ripgrep (296 ms against 288 ms). From the second search on, the [automatic cache](cache.md) skips files that cannot match, and the same query takes 58 ms with no setup, or 3 ms with the daemon. Counts and file lists (`-c`, `-l`) and `--all` read every file that may match.
 
 ## Can the index miss a match
 

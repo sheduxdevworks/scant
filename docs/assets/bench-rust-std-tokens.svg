@@ -39,10 +39,10 @@
 <text x="678.0" y="275" fill="#6b7280">3,419 tok</text>
 <rect x="190" y="279" width="482.0" height="10" fill="#cbd5e1" rx="2"/>
 <text x="678.0" y="288" fill="#6b7280">3,419 tok</text>
-<rect x="190" y="292" width="364.9" height="10" fill="#fdba74" rx="2"/>
-<text x="560.9" y="301" fill="#6b7280">470 tok</text>
-<rect x="190" y="305" width="362.0" height="10" fill="#ea580c" rx="2"/>
-<text x="558.0" y="314" fill="#6b7280">447 tok</text>
+<rect x="190" y="292" width="366.6" height="10" fill="#fdba74" rx="2"/>
+<text x="562.6" y="301" fill="#6b7280">483 tok</text>
+<rect x="190" y="305" width="361.5" height="10" fill="#ea580c" rx="2"/>
+<text x="557.5" y="314" fill="#6b7280">443 tok</text>
 <text x="0" y="352" fill="#6b7280">literal, no match</text>
 <rect x="190" y="332" width="2.0" height="10" fill="#9ca3af" rx="2"/>
 <text x="198.0" y="341" fill="#6b7280">0.0 tok</text>
