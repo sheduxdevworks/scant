@@ -225,8 +225,9 @@ fn offer(state: &mut State) {
 
 /// scant --check-update. Works anywhere, always checks now, never prompts.
 pub fn check_now() -> Result<String, String> {
-    let (latest, body) =
-        fetch_latest().ok_or("could not read the latest release (offline, curl missing, or no release published yet)")?;
+    let (latest, body) = fetch_latest().ok_or(
+        "could not read the latest release (offline, curl missing, or no release published yet)",
+    )?;
     let mut state = State::load();
     state.checked = now();
     state.latest = latest.clone();
