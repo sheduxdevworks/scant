@@ -1,0 +1,28 @@
+name: Bug report
+description: Something is wrong
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: scant --version
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: OS
+      options: [Linux, macOS, Windows 10 or 11, Windows Server, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Command and output
+      render: shell

@@ -4,7 +4,18 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      pages:
+        patterns: ["actions/configure-pages", "actions/upload-pages-artifact", "actions/deploy-pages"]
+      artifacts:
+        patterns: ["actions/upload-artifact", "actions/download-artifact"]
+      docker:
+        patterns: ["docker/*"]
+    commit-message:
+      prefix: ci
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
+    commit-message:
+      prefix: deps

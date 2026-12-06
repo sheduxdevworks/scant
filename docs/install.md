@@ -30,7 +30,7 @@ The script works in Windows PowerShell 5.1 (the default on Server 2016 to 2022) 
 
 ```sh
 cargo binstall scant     # prebuilt binary, no compile
-cargo install scant      # build from source, needs Rust 1.82 or newer
+cargo install scant      # build from source, needs Rust 1.91 or newer
 ```
 
 ## Docker

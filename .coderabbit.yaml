@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+tone_instructions: "Direct and short. Point at the line, say what breaks, suggest the fix."
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - master
+  path_filters:
+    - "!**/Cargo.lock"
+    - "!bench/results/**"
+    - "!docs/assets/*.svg"
+  path_instructions:
+    - path: "src/index.rs"
+      instructions: "The index must never cause a false negative. Flag any change that lets a file be skipped when it could match, including stale, new, unreadable or very recent files."
+    - path: "src/daemon.rs"
+      instructions: "The daemon listens on loopback only and requires a token. Flag anything that weakens that, leaks the token, or blocks the accept loop."
+    - path: "src/search.rs"
+      instructions: "Search results must match --no-index results except for the documented early stop. Flag changes that alter counts or file lists for -c, -l or --all."
+    - path: ".github/workflows/**"
+      instructions: "Actions must stay pinned to full commit SHAs. Flag secrets exposed to third party actions and any use of untrusted event fields in run steps."
+    - path: "install.sh"
+      instructions: "POSIX sh only. Checksums must be verified before anything is installed."
+    - path: "install.ps1"
+      instructions: "Must work in Windows PowerShell 5.1. Checksums must be verified before anything is installed."
+  tools:
+    clippy:
+      enabled: true
+    shellcheck:
+      enabled: true
+    actionlint:
+      enabled: true
+    markdownlint:
+      enabled: false
+chat:
+  auto_reply: true
