@@ -4,6 +4,7 @@
 //! and only those files are parsed with tree-sitter.
 
 mod lang;
+mod modules;
 mod render;
 mod tags;
 
@@ -59,8 +60,8 @@ pub fn run(cmd: &Command, ctx: &Ctx) -> Result<String, String> {
         Command::Outline(file) => outline(file)?,
         Command::Impact(name) => return impact(ctx, name),
         Command::Graph(name) => return graph(ctx, name),
-        Command::Deps => return deps(ctx),
-        Command::Map => map(ctx)?,
+        Command::Deps => return modules::deps(ctx),
+        Command::Map => modules::map(ctx)?,
     };
     Ok(cap(text, ctx.budget_chars))
 }
@@ -130,36 +131,22 @@ fn files_naming(ctx: &Ctx, names: &[&str]) -> Result<Vec<PathBuf>, String> {
         .collect())
 }
 
-/// Parses files in parallel and keeps only what keep returns for each, so
-/// file contents are dropped as soon as a file is done.
-fn parse_each<T: Send>(paths: Vec<PathBuf>, keep: impl Fn(Parsed) -> Vec<T> + Sync) -> Vec<T> {
-    let paths: Vec<PathBuf> = paths
-        .into_iter()
-        .filter(|p| lang::for_path(p).is_some())
-        .collect();
+/// Runs WORK on every item on all cores and joins what it returns. The
+/// order of the result is not fixed.
+fn par_each<'a, I: Sync, T: Send>(items: &'a [I], work: impl Fn(&'a I) -> Vec<T> + Sync) -> Vec<T> {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let threads = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
-        .min(paths.len().max(1));
+        .min(items.len().max(1));
     std::thread::scope(|s| {
         let workers: Vec<_> = (0..threads)
             .map(|_| {
                 s.spawn(|| {
                     let mut mine = Vec::new();
-                    while let Some(p) =
-                        paths.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                    while let Some(item) =
+                        items.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
                     {
-                        let Ok(data) = std::fs::read(p) else { continue };
-                        if data.len() as u64 > crate::noise::MAX_BYTES {
-                            continue;
-                        }
-                        if let Some(tags) = tags::of(p, &data) {
-                            mine.extend(keep(Parsed {
-                                path: p.clone(),
-                                data,
-                                tags,
-                            }));
-                        }
+                        mine.extend(work(item));
                     }
                     mine
                 })
@@ -172,45 +159,35 @@ fn parse_each<T: Send>(paths: Vec<PathBuf>, keep: impl Fn(Parsed) -> Vec<T> + Sy
     })
 }
 
-/// Parses files in parallel. Files in other languages are left out.
-fn parse(paths: Vec<PathBuf>) -> Vec<Parsed> {
+/// Parses files in parallel and keeps only what keep returns for each, so
+/// file contents are dropped as soon as a file is done.
+fn parse_each<T: Send>(paths: Vec<PathBuf>, keep: impl Fn(Parsed) -> Vec<T> + Sync) -> Vec<T> {
     let paths: Vec<PathBuf> = paths
         .into_iter()
         .filter(|p| lang::for_path(p).is_some())
         .collect();
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism()
-        .map_or(4, |n| n.get())
-        .min(paths.len().max(1));
-    let mut out: Vec<Parsed> = std::thread::scope(|s| {
-        let workers: Vec<_> = (0..threads)
-            .map(|_| {
-                s.spawn(|| {
-                    let mut mine = Vec::new();
-                    while let Some(p) =
-                        paths.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-                    {
-                        let Ok(data) = std::fs::read(p) else { continue };
-                        if data.len() as u64 > crate::noise::MAX_BYTES {
-                            continue;
-                        }
-                        if let Some(tags) = tags::of(p, &data) {
-                            mine.push(Parsed {
-                                path: p.clone(),
-                                data,
-                                tags,
-                            });
-                        }
-                    }
-                    mine
-                })
-            })
-            .collect();
-        workers
-            .into_iter()
-            .flat_map(|w| w.join().unwrap_or_default())
-            .collect()
-    });
+    par_each(&paths, |p| {
+        let Ok(data) = std::fs::read(p) else {
+            return Vec::new();
+        };
+        if data.len() as u64 > crate::noise::MAX_BYTES {
+            return Vec::new();
+        }
+        match tags::of(p, &data) {
+            Some(tags) => keep(Parsed {
+                path: p.clone(),
+                data,
+                tags,
+            }),
+            None => Vec::new(),
+        }
+    })
+}
+
+/// Parses files in parallel, in path order. Files in other languages are
+/// left out.
+fn parse(paths: Vec<PathBuf>) -> Vec<Parsed> {
+    let mut out = parse_each(paths, |f| vec![f]);
     out.sort_by(|a, b| a.path.cmp(&b.path));
     out
 }
@@ -383,8 +360,13 @@ fn def_sites(
             .collect()
     });
     crate::cache::trace(|| "parsed".into());
-    // The same answer whatever order the threads finished in.
+    // The same answer whatever order the threads finished in. With several
+    // definitions of a name, the one nearest the caller wins: same file,
+    // then same folder, and so on.
     found.sort();
+    if let Some(near) = near {
+        found.sort_by_key(|(path, _, _)| std::cmp::Reverse(shared_prefix(path, near)));
+    }
     let mut at = BTreeMap::new();
     for (_, name, site) in found {
         at.entry(name).or_insert(site);
@@ -554,7 +536,7 @@ fn impact(ctx: &Ctx, name: &str) -> Result<String, String> {
     let mut cut = false;
     let levels = walk_callers(ctx, name, &mut g, &mut cut)?;
     if ctx.format != Format::Text {
-        return Ok(render::render(&g, ctx.format, &format!("impact of {name}")));
+        return Ok(g.render(ctx.format, &format!("impact of {name}")));
     }
     let mut out = String::new();
     if cut {
@@ -566,9 +548,9 @@ fn impact(ctx: &Ctx, name: &str) -> Result<String, String> {
     for (i, level) in levels.iter().enumerate() {
         let shown: Vec<String> = level
             .iter()
-            .map(|n| match g.nodes.get(n) {
-                Some(at) if !at.is_empty() => format!("{n} ({at})"),
-                _ => n.clone(),
+            .map(|n| match g.at(n) {
+                Some(at) => format!("{n} ({at})"),
+                None => n.clone(),
             })
             .collect();
         let _ = writeln!(
@@ -589,18 +571,8 @@ fn graph(ctx: &Ctx, name: &str) -> Result<String, String> {
     walk_callees(ctx, name, &mut g, &mut cut)?;
     // Calls to names with no definition in the tree (library methods,
     // builtins) would drown the graph, so they are left out.
-    let defined = |n: &str| n == name || g.nodes.get(n).is_some_and(|at| !at.is_empty());
-    let keep: Vec<(String, String, usize)> =
-        g.edges.iter().filter(|e| defined(&e.1)).cloned().collect();
-    g.edges = keep;
-    let linked: BTreeSet<String> = g
-        .edges
-        .iter()
-        .flat_map(|e| [e.0.clone(), e.1.clone()])
-        .chain([name.to_string()])
-        .collect();
-    g.nodes.retain(|n, _| linked.contains(n));
-    let mut out = render::render(&g, ctx.format, &format!("calls around {name}"));
+    g.prune_undefined(name);
+    let mut out = g.render(ctx.format, &format!("calls around {name}"));
     if cut && ctx.format == Format::Text {
         out.insert_str(0, &format!("partial: a level named more than {MAX_LEVEL_FILES} files, narrow the path for all of them\n"));
     }
@@ -609,212 +581,4 @@ fn graph(ctx: &Ctx, name: &str) -> Result<String, String> {
     } else {
         out
     })
-}
-
-/// Every supported source file below the search paths, with its module:
-/// its folder, cut to the depth.
-fn module_files(ctx: &Ctx) -> Result<Vec<(String, PathBuf)>, String> {
-    let mut q = ctx.base.clone();
-    q.regex = String::from("(?:)");
-    q.exact = true;
-    q.cache = false;
-    let files: Vec<PathBuf> = walk_files(&q)?;
-    Ok(files
-        .into_iter()
-        .filter(|p| lang::for_path(p).is_some())
-        .map(|p| (module_of(&p, ctx.depth), p))
-        .collect())
-}
-
-fn walk_files(q: &Query) -> Result<Vec<PathBuf>, String> {
-    let mut out = Vec::new();
-    let (tx, rx) = std::sync::mpsc::channel();
-    crate::walk::parallel(&q.walk)?.run(|| {
-        let tx = tx.clone();
-        Box::new(move |e| {
-            if let Ok(e) = e {
-                if e.file_type().is_some_and(|t| t.is_file())
-                    && !crate::noise::is_generated(e.path())
-                {
-                    let _ = tx.send(e.into_path());
-                }
-            }
-            ignore::WalkState::Continue
-        })
-    });
-    drop(tx);
-    out.extend(rx);
-    out.sort();
-    Ok(out)
-}
-
-fn module_of(path: &Path, depth: usize) -> String {
-    let parts: Vec<String> = path
-        .parent()
-        .into_iter()
-        .flat_map(|p| p.components())
-        .filter(|c| !matches!(c, std::path::Component::CurDir))
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .take(depth.max(1))
-        .collect();
-    if parts.is_empty() {
-        ".".into()
-    } else {
-        parts.join("/")
-    }
-}
-
-/// Import edges between modules: each import is matched to a module of the
-/// tree when it names one, and kept as an outside dependency otherwise.
-fn import_graph(ctx: &Ctx, files: &[(String, PathBuf)]) -> Graph {
-    let modules: BTreeSet<&str> = files.iter().map(|(m, _)| m.as_str()).collect();
-    let mut g = Graph::default();
-    for (module, path) in files {
-        let Some(lang) = lang::for_path(path) else {
-            continue;
-        };
-        let Ok(text) = std::fs::read_to_string(path) else {
-            continue;
-        };
-        g.node(module, "");
-        for cap in lang.imports.captures_iter(&text) {
-            let Some(raw) = cap.iter().skip(1).flatten().next().map(|m| m.as_str()) else {
-                continue;
-            };
-            let target = resolve(raw, path, &modules, ctx.depth);
-            if !target.is_empty() && target != *module {
-                g.edge(module, &target);
-            }
-        }
-    }
-    g
-}
-
-/// The module an import points at. Relative paths are resolved against the
-/// importing file. Others are matched by their leading words to a module of
-/// the tree, or kept as written up to the second separator.
-fn resolve(raw: &str, from: &Path, modules: &BTreeSet<&str>, depth: usize) -> String {
-    if raw.starts_with('.') && (raw.contains('/') || raw.starts_with("./") || raw == ".") {
-        let base = from.parent().unwrap_or(Path::new(""));
-        let mut parts: Vec<String> = base
-            .components()
-            .filter(|c| !matches!(c, std::path::Component::CurDir))
-            .map(|c| c.as_os_str().to_string_lossy().into_owned())
-            .collect();
-        for seg in raw.split('/') {
-            match seg {
-                "." | "" => {}
-                ".." => {
-                    parts.pop();
-                }
-                s => parts.push(s.to_string()),
-            }
-        }
-        parts.pop(); // the file itself
-        let m = parts
-            .into_iter()
-            .take(depth.max(1))
-            .collect::<Vec<_>>()
-            .join("/");
-        return if m.is_empty() { ".".into() } else { m };
-    }
-    let words: Vec<&str> = raw
-        .split([':', '.', '/', '\\'])
-        .filter(|w| !w.is_empty() && *w != "crate" && *w != "super" && *w != "self")
-        .collect();
-    for m in modules {
-        let last = m.rsplit('/').next().unwrap_or(m);
-        if words.first().is_some_and(|w| *w == last) {
-            return (*m).to_string();
-        }
-    }
-    words.iter().take(2).copied().collect::<Vec<_>>().join("::")
-}
-
-fn deps(ctx: &Ctx) -> Result<String, String> {
-    let files = module_files(ctx)?;
-    let g = import_graph(ctx, &files);
-    if ctx.format != Format::Text {
-        return Ok(render::render(&g, ctx.format, "module dependencies"));
-    }
-    let mut edges = g.edges.clone();
-    edges.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| (&a.0, &a.1).cmp(&(&b.0, &b.1))));
-    // Edges inside the tree first, then outside packages.
-    let inner = |m: &str| files.iter().any(|(f, _)| f == m);
-    edges.sort_by_key(|e| !inner(&e.1));
-    let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "{} import edges, modules of this tree first (module -> import, count)",
-        edges.len()
-    );
-    for (a, b, n) in edges {
-        let _ = writeln!(out, "{a} -> {b}  {n}");
-    }
-    Ok(cap(out, ctx.budget_chars))
-}
-
-/// Size, languages and inner dependencies of each module, for a first look
-/// at an unknown tree.
-fn map(ctx: &Ctx) -> Result<String, String> {
-    let files = module_files(ctx)?;
-    let defs = regex::RegexBuilder::new(
-        r"^\s*(?:(?:pub(?:\([^)]*\))?|export|public|private|protected|static|async|default|abstract|final)\s+)*(?:fn|def|class|struct|enum|trait|interface|func|function|impl|type|module)\b",
-    )
-    .multi_line(true)
-    .build()
-    .map_err(|e| e.to_string())?;
-    #[derive(Default)]
-    struct Stats {
-        files: usize,
-        lines: usize,
-        defs: usize,
-        langs: BTreeSet<&'static str>,
-    }
-    let mut stats: BTreeMap<String, Stats> = BTreeMap::new();
-    for (m, p) in &files {
-        let Ok(text) = std::fs::read_to_string(p) else {
-            continue;
-        };
-        let s = stats.entry(m.clone()).or_default();
-        s.files += 1;
-        s.lines += text.lines().count();
-        s.defs += defs.find_iter(&text).count();
-        if let Some(l) = lang::for_path(p) {
-            s.langs.insert(l.name);
-        }
-    }
-    let g = import_graph(ctx, &files);
-    let mut out = String::new();
-    let _ = writeln!(out, "{} modules, {} source files", stats.len(), files.len());
-    let mut rows: Vec<(&String, &Stats)> = stats.iter().collect();
-    rows.sort_by_key(|r| std::cmp::Reverse(r.1.lines));
-    for (m, s) in rows {
-        let uses: Vec<&str> = g
-            .edges
-            .iter()
-            .filter(|e| &e.0 == m && stats.contains_key(&e.1))
-            .map(|e| e.1.as_str())
-            .collect();
-        let used_by = g
-            .edges
-            .iter()
-            .filter(|e| &e.1 == m && stats.contains_key(&e.0))
-            .count();
-        let langs: Vec<&str> = s.langs.iter().copied().collect();
-        let _ = writeln!(
-            out,
-            "{m}  {} files, {} lines, {} defs, {}, used by {used_by}{}",
-            s.files,
-            s.lines,
-            s.defs,
-            langs.join("+"),
-            if uses.is_empty() {
-                String::new()
-            } else {
-                format!(", uses {}", uses.join(" "))
-            }
-        );
-    }
-    Ok(out)
 }

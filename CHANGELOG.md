@@ -6,6 +6,10 @@
 
 * The agent integrations (skill, MCP server, hook) moved to src/agent/.
 
+* `--deps` and `--map` match imports to folders and files of the tree by their words. Go module paths, Java packages, PHP namespaces, Rust `crate::`, `super::` and `mod x;` now resolve, and `mod tests` blocks no longer point at a tests folder. On the 2.8 GB cargo registry `--deps` went from 589 s to 3.2 s and `--map` to 4.0 s, since adding an edge was a linear search and files are now read on all cores.
+
+* `--callees` places a callee at the definition nearest the caller instead of the first one in path order.
+
 * The MCP server refuses `path` and `file` arguments outside the folder it serves. Cache folders are created owner only (0700) on Unix, and older ones are tightened on the next build.
 
 ## 0.2.0

@@ -35,7 +35,24 @@ Rust, Python, JavaScript, TypeScript, TSX, Go, Java, C, C++, C#, Ruby and PHP. E
 
 Nothing is precomputed. For `--callers parse`, a normal scant search finds the files that contain the word `parse`. On a big tree that search goes through the [automatic cache](cache.md) or the index, so it reads only files that can contain the word. Only those files are parsed, in parallel, and dropped right after. Edits are therefore always seen, there is no graph that can go stale, and memory stays near what the parsed files need.
 
-Names are matched by text. Two functions with the same name in different modules are both reported. A call is linked to every definition of that name. This is the same trade other tools make when they mark such edges as inferred.
+Names are matched by text. Two functions with the same name in different modules are both reported by `--def` and `--callers`. `--callees` places each callee at the definition nearest the caller, the same file first, then the same folder and so on up.
+
+## How imports are matched
+
+`--deps` and `--map` match each import to a folder or file of the tree by its words, so one rule covers every language.
+
+| Import | Matched to |
+|---|---|
+| `use crate::search::Query` (Rust) | `src/search`, counted from the crate's `src` |
+| `use super::x`, `mod x;` (Rust) | the file or folder next to the importing one |
+| `"example.com/proj/internal/store"` (Go) | `internal/store`, the end of the module path |
+| `import com.acme.data.Repo` (Java) | `.../com/acme/data/Repo.java` |
+| `use App\Models\User` (PHP) | `.../Models/User.php` |
+| `from .models import x`, `from lib.util import y` (Python) | the module next to it, `lib/util.py` |
+| `import "../core/b"` (JavaScript, TypeScript) | `../core/b.ts` |
+| `#include "util/buf.h"` (C, C++) | `util/buf.h` |
+
+When two folders match, the one nearest the importing file wins. Anything else is an outside package and keeps a short name such as `std::fs`, `react` or `github.com/x/y`. On the 2.8 GB cargo registry (150,000 files) `--deps` takes 3.2 s and `--map` 4.0 s, reading every source file on all cores.
 
 ## MCP server for agents
 

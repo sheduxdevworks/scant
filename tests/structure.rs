@@ -101,6 +101,83 @@ fn graph_formats_deps_and_map() {
 }
 
 #[test]
+fn callees_point_at_the_nearest_definition() {
+    let d = std::env::temp_dir().join(format!("scant-structure-near-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    for (path, text) in [
+        ("aaa/other.rs", "fn helper() -> u8 {\n    1\n}\n"),
+        (
+            "zzz/main.rs",
+            "fn run() -> u8 {\n    helper()\n}\n\nfn helper() -> u8 {\n    2\n}\n",
+        ),
+    ] {
+        let p = d.join(path);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    }
+    let callees = scant(&d, &["--callees", "run"]);
+    assert!(callees.contains("zzz/main.rs:5"), "{callees}");
+    let _ = fs::remove_dir_all(&d);
+}
+
+/// One import style per language, each pointing at another folder of the tree.
+#[test]
+fn deps_resolve_imports_of_each_language() {
+    let d = std::env::temp_dir().join(format!("scant-structure-deps-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    let files = [
+        ("src/graph/mod.rs", "use crate::search::Query;\nuse std::fs;\n"),
+        ("src/search/mod.rs", "pub struct Query;\nmod render;\n#[cfg(test)]\nmod tests {\n    use super::*;\n}\n"),
+        ("src/search/render.rs", "use super::Query;\nuse crate::graph::mod_helper;\n"),
+        ("tests/it.rs", "fn main() {}\n"),
+        ("go.mod", "module example.com/proj\n\ngo 1.22\n"),
+        ("pkg/api/api.go", "package api\n\nimport (\n\t\"fmt\"\n\t\"example.com/proj/internal/store\"\n)\n"),
+        ("internal/store/store.go", "package store\n"),
+        ("src/main/java/com/acme/web/Ctl.java", "package com.acme.web;\nimport com.acme.data.Repo;\nimport java.util.List;\nclass Ctl {}\n"),
+        ("src/main/java/com/acme/data/Repo.java", "package com.acme.data;\nclass Repo {}\n"),
+        ("py/app/views.py", "from lib.util import helper\nimport os\n"),
+        ("py/lib/util.py", "def helper():\n    pass\n"),
+        ("web/ui/a.ts", "import { b } from \"../core/b\";\nimport React from \"react\";\n"),
+        ("web/core/b.ts", "export const b = 1;\n"),
+        ("c/net/sock.c", "#include \"util/buf.h\"\n#include <stdio.h>\n"),
+        ("c/util/buf.h", "int buf;\n"),
+        ("php/Http/Ctl.php", "<?php\nnamespace App\\Http;\nuse App\\Models\\User;\n"),
+        ("php/Models/User.php", "<?php\nnamespace App\\Models;\nclass User {}\n"),
+    ];
+    for (path, text) in files {
+        let p = d.join(path);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    }
+    let deps = scant(&d, &["--deps", "--depth", "2"]);
+    for edge in [
+        "src/graph -> src/search",
+        "src/search -> src/graph",
+        "pkg/api -> internal/store",
+        "py/app -> py/lib",
+        "web/ui -> web/core",
+        "c/net -> c/util",
+        "php/Http -> php/Models",
+    ] {
+        assert!(deps.contains(edge), "{edge} missing in\n{deps}");
+    }
+    for wrong in [
+        "-> tests",
+        "-> super",
+        "-> crate",
+        "src/search -> src/search",
+    ] {
+        assert!(!deps.contains(wrong), "{wrong} in\n{deps}");
+    }
+    let deep = scant(&d, &["--deps", "--depth", "6"]);
+    assert!(
+        deep.contains("src/main/java/com/acme/web -> src/main/java/com/acme/data"),
+        "{deep}"
+    );
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
 fn mcp_session() {
     let d = tree("mcp");
     let mut child = Command::new(env!("CARGO_BIN_EXE_scant"))
