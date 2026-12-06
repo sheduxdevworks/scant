@@ -47,6 +47,8 @@ claude mcp add scant -- scant --mcp
 
 Other clients take the same command in their MCP settings, `{"command": "scant", "args": ["--mcp"]}`.
 
+The server answers only about the folder it was started in. A `path` or `file` outside it, given with `..`, as an absolute path or through a symlink, comes back as a tool error.
+
 ## Measured against Graphify
 
 Graphify builds a knowledge graph of a repository with tree-sitter and answers the same kind of questions from it. It was installed with `uv tool install "graphifyy[mcp]"` and run in code only mode (`GRAPHIFY_BACKEND=none`, `graphify update`), one tool at a time inside a 6 GB memory limit, on 2026-12-07.

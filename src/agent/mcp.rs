@@ -5,6 +5,7 @@ use crate::cli::Args;
 use clap::Parser;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
+use std::path::{Component, Path};
 
 struct Tool {
     name: &'static str,
@@ -190,7 +191,36 @@ fn fix_pattern(v: Vec<String>) -> Vec<String> {
     rest
 }
 
+/// Keeps tool calls inside the folder the server was started in. A client
+/// (or a prompt injected into it) must not read files elsewhere.
+fn inside(root: &Path, given: &str) -> Result<(), String> {
+    let target = root.join(given);
+    let resolved = std::fs::canonicalize(&target).or_else(|_| {
+        // A path that does not exist reads nothing, but still may not climb out.
+        if target.components().any(|c| c == Component::ParentDir) {
+            Err(())
+        } else {
+            Ok(target.clone())
+        }
+    });
+    match resolved {
+        Ok(p) if p.starts_with(root) => Ok(()),
+        _ => Err(format!(
+            "{given} is outside {}, the folder this server serves",
+            root.display()
+        )),
+    }
+}
+
 fn call(t: &Tool, args: &Value) -> Result<String, String> {
+    let root = std::env::current_dir()
+        .and_then(std::fs::canonicalize)
+        .map_err(|e| e.to_string())?;
+    for key in ["path", "file"] {
+        if let Some(p) = args.get(key).and_then(Value::as_str) {
+            inside(&root, p)?;
+        }
+    }
     let argv = argv(t, args)?;
     let parsed = Args::try_parse_from(&argv).map_err(|e| e.to_string())?;
     if let Some(cmd) = parsed.structure() {
@@ -316,6 +346,22 @@ mod tests {
                 tool.name
             );
         }
+    }
+
+    #[test]
+    fn paths_stay_inside_the_root() {
+        let root = std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap();
+        assert!(inside(&root, "src").is_ok());
+        assert!(inside(&root, "src/main.rs").is_ok());
+        assert!(inside(&root, "not/there").is_ok());
+        assert!(inside(&root, "..").is_err());
+        assert!(inside(&root, "src/../../x").is_err());
+        assert!(inside(&root, "/etc").is_err());
+        assert!(inside(&root, root.parent().unwrap().to_str().unwrap()).is_err());
+        let call = handle(&json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+            "params": {"name": "search", "arguments": {"pattern": "root", "path": "/etc"}}}))
+        .unwrap();
+        assert_eq!(call["result"]["isError"], true);
     }
 
     #[test]
