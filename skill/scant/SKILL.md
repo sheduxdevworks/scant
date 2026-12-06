@@ -21,7 +21,7 @@ Too many hits? Narrow the query. Add `-t rust`, `-g '*.ts'`, `-w`, or `-F` for a
 ## Big trees
 For structure, prefer these over reading files. `scant --def NAME` finds the definition, `scant --callers NAME` who calls it, `scant --callees NAME` what it calls, `scant --outline FILE` what a file defines, `scant --impact NAME` what an edit can break, `scant --map` the shape of an unknown repo.
 
-If the footer says `hint: big tree`, run once in the repo root:
+If the footer says `hint: big tree`, run this once in the repo root.
 `scant --build-index=. && scant --daemon=.`
 Later searches take a few milliseconds. The daemon stops itself after 30 idle minutes. `scant --daemon-stop=.` stops it now.
 
