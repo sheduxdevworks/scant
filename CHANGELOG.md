@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 * Tests. 150 random queries (literals, case, word bounds, classes, alternations, the Kelvin sign and long s letters) must give the same files through the cache and the index as through a plain scan. Method and path calls are checked in all 12 languages.
 
