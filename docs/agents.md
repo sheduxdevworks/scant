@@ -28,6 +28,17 @@ scant --install-skill
 
 This writes `~/.claude/skills/scant/SKILL.md`. Claude Code then reads the skill description and uses scant for code and text searches instead of grep or rg. For one project only, run `scant --install-skill=.claude/skills` inside it.
 
+## Oh My Pi (omp)
+
+omp is a coding agent with its own in-process grep tool. Its README says it reads `AGENTS.md`, `CLAUDE.md` and skills from `.claude/` or `.agents/` in the project. So one of these should work.
+
+```sh
+scant --install-skill=.claude/skills    # project skill, read from .claude/
+scant --print-skill >> AGENTS.md        # or add the guide to AGENTS.md
+```
+
+The agent then runs scant through its shell tool. Not tested here yet, this is based on omp's README only. omp's built-in grep is not a command line tool, so it is not part of the benchmarks.
+
 ## Any other agent
 
 ```sh
