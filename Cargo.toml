@@ -16,7 +16,7 @@ include = ["/src/**", "/skill/**", "/README.md", "/LICENSE", "/docs/design.md", 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 fancy-regex = "0.21.0"
-getrandom = "0.3"
+getrandom = "0.4"
 ignore = "0.4"
 memchr = "2"
 notify = "9.0.0"
